@@ -16,7 +16,7 @@ def _extract_audio(video: Path, output: Path) -> None:
 
 
 def _transcribe_chunk(path: Path, offset: float, api_key: str) -> list[dict]:
-    client = OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1")
+    client = OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1", max_retries=5)
     with path.open("rb") as audio:
         result = client.audio.transcriptions.create(
             model="whisper-large-v3",
@@ -37,7 +37,7 @@ def _transcribe_chunk(path: Path, offset: float, api_key: str) -> list[dict]:
 
 
 def _translate_segments(segments: list[dict], api_key: str, model: str) -> list[dict]:
-    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
+    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com", max_retries=5)
     translated = []
     for start_index in range(0, len(segments), 45):
         batch = segments[start_index:start_index + 45]
