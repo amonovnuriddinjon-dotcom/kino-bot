@@ -1,5 +1,7 @@
 """Alohida VPS'da ishlaydigan Reels worker: python -m reels.worker."""
 import asyncio
+import base64
+import hashlib
 import logging
 import socket
 import tempfile
@@ -10,6 +12,7 @@ from aiogram import Bot, html
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from cryptography.fernet import Fernet, InvalidToken
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 from sqlalchemy import text
@@ -30,12 +33,30 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("reels.worker")
 
 
+def _session_cipher(bot_token: str) -> Fernet:
+    key = base64.urlsafe_b64encode(hashlib.sha256(bot_token.encode("utf-8")).digest())
+    return Fernet(key)
+
+
+def _encrypt_session(session_string: str, bot_token: str) -> str:
+    return _session_cipher(bot_token).encrypt(session_string.encode("utf-8")).decode("ascii")
+
+
+def _decrypt_session(encrypted: str, bot_token: str) -> str:
+    return _session_cipher(bot_token).decrypt(encrypted.encode("ascii")).decode("utf-8")
+
+
 async def telethon_client(sessionmaker, settings) -> TelegramClient:
     if not settings.api_id or not settings.api_hash or not settings.storage_channel_id:
         raise RuntimeError("Worker uchun API_ID, API_HASH va STORAGE_CHANNEL_ID kerak.")
     async with sessionmaker() as session:
         stored = await session.get(WorkerSession, 1)
-        session_string = stored.session_string if stored else ""
+        encrypted_session = stored.session_string if stored else ""
+    try:
+        session_string = _decrypt_session(encrypted_session, settings.bot_token) if encrypted_session else ""
+    except (InvalidToken, ValueError):
+        log.warning("Saqlangan Telethon sessiyasi ochilmadi; yangi sessiya yaratiladi.")
+        session_string = ""
     client = TelegramClient(StringSession(session_string or ""), settings.api_id, settings.api_hash)
     await client.connect()
     if not await client.is_user_authorized():
@@ -43,12 +64,13 @@ async def telethon_client(sessionmaker, settings) -> TelegramClient:
         client = TelegramClient(StringSession(), settings.api_id, settings.api_hash)
         await client.start(bot_token=settings.bot_token)
         session_string = client.session.save()
+        encrypted_session = _encrypt_session(session_string, settings.bot_token)
         async with sessionmaker() as session:
             stored = await session.get(WorkerSession, 1)
             if stored is None:
-                session.add(WorkerSession(id=1, session_string=session_string))
+                session.add(WorkerSession(id=1, session_string=encrypted_session))
             else:
-                stored.session_string = session_string
+                stored.session_string = encrypted_session
             await session.commit()
     return client
 
