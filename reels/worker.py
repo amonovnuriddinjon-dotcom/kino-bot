@@ -137,6 +137,7 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
     async with sessionmaker() as session:
         job = await session.get(ReelsJob, job_id)
         job.turi = "lavha"
+        job.attempts = 0
         job.payload = {"step": "transcribe"}
         job.holat = "pending"
         job.worker_id = None
@@ -170,6 +171,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
                     transcript.segments = sample
                 job = await session.get(ReelsJob, job_id)
                 job.holat = "waiting_approval"
+                job.attempts = 0
                 job.payload = {"step": "awaiting_transcript_approval"}
                 job.worker_id = None
                 job.locked_until = None
@@ -189,6 +191,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
                     transcript.segments = segments
                 job = await session.get(ReelsJob, job_id)
                 job.holat = "pending"
+                job.attempts = 0
                 job.payload = {"step": "render"}
                 job.worker_id = None
                 job.locked_until = None
