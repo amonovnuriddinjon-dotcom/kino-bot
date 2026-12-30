@@ -36,7 +36,7 @@ def _transcribe_chunk(path: Path, offset: float, api_key: str) -> list[dict]:
     return segments
 
 
-def _translate_segments(segments: list[dict], api_key: str) -> list[dict]:
+def _translate_segments(segments: list[dict], api_key: str, model: str) -> list[dict]:
     client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
     translated = []
     for start_index in range(0, len(segments), 45):
@@ -50,7 +50,7 @@ def _translate_segments(segments: list[dict], api_key: str) -> list[dict]:
             + json.dumps(batch, ensure_ascii=False)
         )
         response = client.chat.completions.create(
-            model="deepseek-chat",
+            model=model,
             messages=[{"role": "user", "content": prompt}],
             temperature=0.1,
             response_format={"type": "json_object"},
@@ -75,7 +75,7 @@ def _translate_segments(segments: list[dict], api_key: str) -> list[dict]:
     return translated
 
 
-async def transcribe_to_uzbek(video: Path, work_dir: Path, groq_key: str, deepseek_key: str) -> list[dict]:
+async def transcribe_to_uzbek(video: Path, work_dir: Path, groq_key: str, deepseek_key: str, deepseek_model: str = "deepseek-chat") -> list[dict]:
     if not groq_key or not deepseek_key:
         raise RuntimeError("GROQ_API_KEY va DEEPSEEK_API_KEY sozlanishi kerak.")
     audio_path = work_dir / "audio.flac"
@@ -98,7 +98,7 @@ async def transcribe_to_uzbek(video: Path, work_dir: Path, groq_key: str, deepse
         chunk.unlink(missing_ok=True)
     if not raw_segments:
         raise RuntimeError("Whisper audio ichidan matn topmadi.")
-    return await asyncio.to_thread(_translate_segments, raw_segments, deepseek_key)
+    return await asyncio.to_thread(_translate_segments, raw_segments, deepseek_key, deepseek_model)
 
 
 def _probe_duration(audio: Path) -> float:
