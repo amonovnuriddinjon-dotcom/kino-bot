@@ -46,3 +46,26 @@ Adminning ko'p bosqichli jarayonida `/cancel` yuborib bekor qilish mumkin.
 ## Zaxira va tiklash
 
 Kunlik Telegram zaxira yuborish keyingi bosqichda qo'shiladi. PostgreSQL uchun Railway backup funksiyasidan foydalaning.
+
+
+## 4-bosqich: pulli obuna va to'lovlar
+
+Foydalanuvchi `💎 Obuna` menyusidan tarif tanlaydi:
+- 1 hafta — 20 000 so'm (7 kun)
+- 1 oy — 30 000 so'm (30 kun)
+
+To'lov rekvizitlari `CARD_NUMBER` va `CARD_HOLDER` orqali Railway Variables'da beriladi. Foydalanuvchi chekni rasm yoki PDF qilib yuboradi. Bot to'lov yozuvini `payments` jadvaliga saqlaydi va adminlarga tasdiqlash/rad etish tugmalari bilan yuboradi.
+
+Admin:
+- `/pending` — kutilayotgan to'lovlar ro'yxati.
+- `✅ Tasdiqlash` — to'lovni bir marta tasdiqlaydi va obunani faollashtiradi.
+- `❌ Rad etish` — to'lovni rad etadi va foydalanuvchiga xabar yuboradi.
+
+Obuna muddati:
+- Yangi obuna hozirgi vaqtdan boshlanadi.
+- Faol obuna ustiga yana obuna olinsa, yangi muddat eski tugash vaqtiga qo'shiladi.
+- Muddati o'tgan obuna qayta sotib olinsa, yangi muddat hozirgi vaqtdan boshlanadi.
+- Tugashiga 24 soatdan kam qolganda foydalanuvchiga bir marta eslatma yuboriladi.\n- Pulli obunachidan faqat asosiy post kanaliga a'zolik so'raladi; boshqa majburiy kanallar talab qilinmaydi.
+- Reklama xabarlari obunachilarga ham yuborilishi haqidagi ogohlantirish tarif sahifasida ko'rsatiladi.
+
+Railway Variables'da `CARD_NUMBER` va `CARD_HOLDER` ni to'ldiring. Karta raqamini GitHub'ga yoki chatga yubormang.

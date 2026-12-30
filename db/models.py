@@ -46,3 +46,27 @@ class Movie(Base):
     sorov_soni: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     series: Mapped[Series | None] = relationship(back_populates="movies")
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.telegram_id", ondelete="CASCADE"), index=True)
+    turi: Mapped[str] = mapped_column(String(16), nullable=False)
+    boshlanish: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    tugash: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    eslatma_yuborilgan: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.telegram_id", ondelete="CASCADE"), index=True)
+    turi: Mapped[str] = mapped_column(String(16), nullable=False)
+    ref_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    summa: Mapped[int] = mapped_column(Integer, nullable=False)
+    chek_file_id: Mapped[str] = mapped_column(String(512), nullable=False)
+    chek_turi: Mapped[str] = mapped_column(String(16), default="photo", nullable=False)
+    holat: Mapped[str] = mapped_column(String(24), default="kutilmoqda", nullable=False, index=True)
+    admin_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    rad_sababi: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    hal_qilingan: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

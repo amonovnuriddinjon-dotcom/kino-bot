@@ -1,21 +1,19 @@
 import asyncio
 import logging
 import time
-
 from aiogram import Bot, Dispatcher, html
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
-
-from bot.handlers import movies, start
+from bot.handlers import movies, payments, start
+from bot.services.subscriptions import reminder_loop
 from bot.middlewares.user import ThrottleMiddleware, UserMiddleware
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
 
 log = logging.getLogger(__name__)
 _sent_errors: dict[str, float] = {}
-
 
 async def on_error(event: ErrorEvent, bot: Bot):
     log.error("Kutilmagan xato", exc_info=event.exception)
@@ -30,7 +28,6 @@ async def on_error(event: ErrorEvent, bot: Bot):
         except Exception:
             log.warning("Adminga xabar yuborilmadi: %s", admin_id)
 
-
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = get_settings()
@@ -41,20 +38,27 @@ async def main():
     dp.message.outer_middleware(ThrottleMiddleware())
     dp.update.outer_middleware(UserMiddleware(sessionmaker))
     dp.errors.register(on_error)
+    dp.include_router(payments.router)
     dp.include_router(movies.router)
     dp.include_router(start.router)
-
+    reminder_task = None
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         log.info("PostgreSQL bilan aloqa muvaffaqiyatli")
         await bot.delete_webhook()
         log.info("Bot ishga tushdi")
+        reminder_task = asyncio.create_task(reminder_loop(bot, sessionmaker))
         await dp.start_polling(bot)
     finally:
+        if reminder_task is not None:
+            reminder_task.cancel()
+            try:
+                await reminder_task
+            except asyncio.CancelledError:
+                pass
         await bot.session.close()
         await engine.dispose()
-
 
 if __name__ == "__main__":
     asyncio.run(main())
