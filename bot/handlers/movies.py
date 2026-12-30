@@ -114,6 +114,10 @@ async def add_movie_video(message: Message, state: FSMContext):
 
 @router.message(AddMovie.video, F.text)
 async def add_movie_source_link(message: Message, state: FSMContext):
+    if not admin(message.from_user.id):
+        await state.clear()
+        await message.answer(texts.ADMIN_ONLY)
+        return
     try:
         source_url = await asyncio.to_thread(validate_source_url, message.text)
     except (ValueError, OSError):
