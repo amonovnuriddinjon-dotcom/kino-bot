@@ -79,3 +79,21 @@ def test_preview_text_constants_use_real_newlines():
     assert "\n" in texts.ADD_MOVIE_SOURCE_PROMPT
     assert "\\n" not in texts.REELS_CLIP_CAPTION
     assert texts.REELS_CLIP_CAPTION.count("\n") == 2
+
+
+def test_link_movie_post_caption_uses_a_real_newline():
+    from reels.worker import LINK_MOVIE_POST_CAPTION
+
+    caption = LINK_MOVIE_POST_CAPTION.format(title="Sinov kino", code=42)
+
+    assert "\\n" not in caption
+    assert caption == "🎬 <b>Sinov kino</b>\n🔢 Kino kodi: <code>42</code>"
+
+
+def test_reels_job_failed_message_uses_a_real_newline():
+    from bot.texts import REELS_JOB_FAILED
+
+    message = REELS_JOB_FAILED.format(job_id=7, error="Sinov xatosi")
+
+    assert "\\n" not in message
+    assert message == "❌ Reels vazifasi 7 3 marta urinishdan so'ng bajarilmadi.\nSinov xatosi"
