@@ -153,7 +153,7 @@ async def add_movie_single(callback: CallbackQuery, state: FSMContext):
         return
     await state.update_data(series_id=None, qism=None)
     await state.set_state(AddMovie.rights)
-    await callback.message.answer("Kino huquq holatini tanlang:", reply_markup=rights_keyboard())
+    await callback.message.answer("Kino huquq holatini tanlang. Faqat foydalanish huquqingiz bor kontentni qo'shing:", reply_markup=rights_keyboard())
     await callback.answer()
 
 
@@ -186,7 +186,7 @@ async def add_movie_episode(message: Message, state: FSMContext, session: AsyncS
         return
     await state.update_data(qism=episode)
     await state.set_state(AddMovie.rights)
-    await message.answer("Kino huquq holatini tanlang:", reply_markup=rights_keyboard())
+    await message.answer("Kino huquq holatini tanlang. Faqat foydalanish huquqingiz bor kontentni qo'shing:", reply_markup=rights_keyboard())
 
 
 @router.callback_query(F.data.startswith("addmovie:rights:"))
