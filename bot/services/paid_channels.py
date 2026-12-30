@@ -70,7 +70,7 @@ async def paid_channel_lifecycle_loop(bot, sessionmaker) -> None:
         async with sessionmaker() as session:
             await expire_old_reservations(session, now)
             expiring = (await session.execute(select(Channel).where(
-                Channel.doimiy.is_(False), Channel.holat == "faol",
+                Channel.doimiy.is_(False), Channel.holat.in_(["faol", "xato"]),
                 Channel.tugash > now, Channel.tugash <= now + timedelta(days=2),
                 Channel.eslatma_yuborilgan.is_(False), Channel.owner_id.is_not(None)
             ))).scalars().all()
