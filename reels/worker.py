@@ -199,7 +199,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
                 await session.commit()
             return
         if segments is None:
-            raise RuntimeError("Reels transkripti topilmadi. /reels orqali vazifani tekshiring.")
+            raise RuntimeError(texts.REELS_TRANSCRIPT_MISSING)
         scenes, audio_points = await asyncio.gather(
             asyncio.to_thread(detect_scene_boundaries, video),
             asyncio.to_thread(detect_audio_activity, video),
