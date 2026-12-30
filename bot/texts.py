@@ -75,3 +75,19 @@ REELS_JOB_FAILED = "❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajaril
 REELS_TRANSCRIPT_MISSING = "Reels transkripti topilmadi. /reels orqali vazifani tekshiring."
 REELS_WORKER_CONFIG_ERROR = "VPS Variables ichida API_ID va API_HASH kiriting."
 REELS_WORKER_BUSY = "Boshqa Reels worker allaqachon ishlayapti. Ikkinchi worker ishga tushirilmadi."
+
+REELS_INVALID_JOB_ID = "Noto'g'ri vazifa raqami."
+REELS_NOT_WAITING = "Bu vazifa tarjima tasdig'ini kutmayapti."
+REELS_APPROVED = "✅ Tarjima tasdiqlandi. #{job_id} — 2 ta Reels tayyorlash navbatga qaytdi."
+REELS_APPROVED_ALERT = "Tasdiqlandi."
+REELS_REJECTED_ERROR = "Admin tarjima namunasini rad etdi."
+REELS_REJECTED = "❌ Reels vazifasi #{job_id} bekor qilindi."
+REELS_REJECTED_ALERT = "Bekor qilindi."
+REELS_STATUS = {
+    "pending": "⏳ Navbatda",
+    "processing": "⚙️ Ishlanmoqda",
+    "waiting_approval": "📝 Tarjima tasdig'ini kutmoqda",
+    "completed": "✅ Tayyor",
+    "failed": "❌ Xato",
+}
+REELS_KINDS = {"yuklash": "Havoladan yuklash", "lavha": "2 ta Reels", "sharh": "Sharhli video"}
