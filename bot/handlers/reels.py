@@ -81,11 +81,11 @@ async def reject_reels_job(callback: CallbackQuery, session: AsyncSession):
     try:
         job_id = int(callback.data.rsplit(":", 1)[-1])
     except ValueError:
-        await callback.answer("Noto'g'ri vazifa raqami.", show_alert=True)
+        await callback.answer(texts.REELS_INVALID_JOB_ID, show_alert=True)
         return
     job = await session.get(ReelsJob, job_id)
     if job is None or job.holat != "waiting_approval":
-        await callback.answer("Bu vazifa tasdiq kutmayapti.", show_alert=True)
+        await callback.answer(texts.REELS_NOT_WAITING, show_alert=True)
         return
     job.holat = "failed"
     job.error_message = texts.REELS_REJECTED_ERROR
