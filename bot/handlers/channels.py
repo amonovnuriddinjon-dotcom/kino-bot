@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot import texts
-from bot.keyboards.channels import channel_admin_review, channel_payment_admin, channel_stop, channel_continue, bot_admin_ready
+from bot.keyboards.channels import channel_admin_review, channel_payment_admin, channel_stop, channel_continue, bot_admin_ready, channel_receipt_cancel
 from bot.keyboards.payments import payment_review
 from bot.services.paid_channels import CHANNEL_DAYS, CHANNEL_PRICE, expire_old_reservations, reserve_slot, slot_status
 from bot.services.channels import clear_all_membership_cache
@@ -114,7 +114,7 @@ async def verify_channel(callback: CallbackQuery, state: FSMContext, session: As
         try:
             if not getattr(bot_member, "can_invite_users", False):
                 raise RuntimeError("invite permission missing")
-            invite = (await callback.bot.create_chat_invite_link(chat.id, member_limit=0)).invite_link
+            invite = (await callback.bot.create_chat_invite_link(chat.id)).invite_link
         except Exception:
             await callback.message.answer(texts.CHANNEL_PRIVATE_LINK_ERROR)
             await callback.answer()
@@ -138,7 +138,7 @@ async def verify_channel(callback: CallbackQuery, state: FSMContext, session: As
         await callback.answer()
         return
     request = ChannelRequest(user_id=callback.from_user.id, chat_id=chat.id,
-        nom=(chat.title or chat.full_name or "Nomsiz kanal")[:255], havola=invite, holat="band")
+        nom=(chat.title or chat.username or "Nomsiz kanal")[:255], havola=invite, holat="band")
     session.add(request)
     await session.flush()
     available, until, status = await reserve_slot(session, request)
@@ -156,7 +156,8 @@ async def verify_channel(callback: CallbackQuery, state: FSMContext, session: As
     await state.set_state(ChannelPurchase.receipt)
     await session.commit()
     await callback.message.answer(texts.CHANNEL_RESERVED.format(
-        card=settings.card_number, holder=settings.card_holder or "Ko'rsatilmagan"))
+        card=settings.card_number, holder=settings.card_holder or "Ko'rsatilmagan"),
+        reply_markup=channel_receipt_cancel())
     await callback.answer()
 
 @router.message(ChannelPurchase.receipt, F.photo)
