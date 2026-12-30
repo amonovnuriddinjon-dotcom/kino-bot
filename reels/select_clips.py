@@ -30,7 +30,7 @@ def choose_clips(segments: list[dict], scenes: list[float], audio_points: list[f
             "Har biri 30–60 soniya, bir-biriga ustma-ust tushmasin. "
             "Faqat transcriptda bor voqeani tanla, yangi voqea o'ylab topma. "
             "Sahna chegaralari va ovoz faolligi nuqtalarini ham hisobga ol. "
-            "Faqat JSON obyekt qaytar: {\"clips\":[{\"matn\":\"qisqa sabab\",\"boshi\":12.5,\"oxiri\":50.0}]}. "
+            "Faqat JSON massiv qaytar: [{\"matn\":\"qisqa sabab\",\"boshi\":12.5,\"oxiri\":50.0}]. "
             f"Video davomiyligi: {duration:.2f} soniya. "
             f"Sahna chegaralari: {scenes[:500]}. Ovoz faolligi: {audio_points[:500]}. "
             f"Transcript: {transcript[:18000]}"
