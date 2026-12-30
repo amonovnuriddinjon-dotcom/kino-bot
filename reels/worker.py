@@ -12,7 +12,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from telethon import TelegramClient
 from telethon.sessions import StringSession
-from sqlalchemy import select
+from sqlalchemy import text
 
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
@@ -227,14 +227,21 @@ async def _heartbeat(sessionmaker, job_id: int, worker_id: str):
 async def main():
     settings = get_settings()
     if not settings.api_id or not settings.api_hash:
-        raise RuntimeError("Railway/VPS Variables ichida API_ID va API_HASH kiriting.")
+        raise RuntimeError("VPS Variables ichida API_ID va API_HASH kiriting.")
     engine = create_engine(settings.db_url)
     sessionmaker = make_sessionmaker(settings.db_url, engine=engine)
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    client = await telethon_client(sessionmaker, settings)
-    worker_id = socket.gethostname()
-    log.info("Reels worker ishga tushdi: %s", worker_id)
+    lock_connection = None
+    client = None
+    lock_acquired = False
     try:
+        lock_connection = await engine.connect()
+        lock_acquired = bool(await lock_connection.scalar(text("SELECT pg_try_advisory_lock(82910408)")))
+        if not lock_acquired:
+            raise RuntimeError("Boshqa Reels worker allaqachon ishlayapti. Ikkinchi worker ishga tushirilmadi.")
+        client = await telethon_client(sessionmaker, settings)
+        worker_id = socket.gethostname()
+        log.info("Reels worker ishga tushdi: %s", worker_id)
         while True:
             job_id = await claim_next_job(sessionmaker, worker_id)
             if job_id is None:
@@ -256,16 +263,21 @@ async def main():
                             await session.commit()
                     await _notify_admins(
                         bot, settings.admins,
-                        f"❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajarilmadi.\n{html.quote(str(exc)[:700])}",
+                        f"❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajarilmadi.\\n{html.quote(str(exc)[:700])}",
                     )
             finally:
                 heartbeat.cancel()
                 await asyncio.gather(heartbeat, return_exceptions=True)
     finally:
-        await client.disconnect()
+        if client is not None:
+            await client.disconnect()
+        if lock_connection is not None:
+            if lock_acquired:
+                try:
+                    await lock_connection.execute(text("SELECT pg_advisory_unlock(82910408)"))
+                except Exception:
+                    log.warning("Worker advisory lock avtomatik bo'shatiladi.")
+            await lock_connection.close()
         await bot.session.close()
         await engine.dispose()
 
-
-if __name__ == "__main__":
-    asyncio.run(main())
