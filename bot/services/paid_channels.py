@@ -94,4 +94,7 @@ async def paid_channel_lifecycle_loop(bot, sessionmaker) -> None:
                     log.exception("Kanal egasiga tugash xabari yuborilmadi: channel_id=%s", channel.id)
             if expiring or expired:
                 await session.commit()
+            if expired:
+                from bot.services.channels import clear_all_membership_cache
+                clear_all_membership_cache()
         await asyncio.sleep(3600)
