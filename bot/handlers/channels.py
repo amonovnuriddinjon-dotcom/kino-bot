@@ -5,7 +5,7 @@ from aiogram import F, Router, html
 from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot import texts
 from bot.keyboards.channels import channel_admin_review, channel_payment_admin, channel_stop, channel_continue, bot_admin_ready
@@ -78,6 +78,7 @@ async def receive_channel_reference(message: Message, state: FSMContext):
 
 @router.callback_query(F.data == "channel:verify")
 async def verify_channel(callback: CallbackQuery, state: FSMContext, session: AsyncSession):
+    await expire_old_reservations(session)
     data = await state.get_data()
     settings = get_settings()
     try:
@@ -118,9 +119,15 @@ async def verify_channel(callback: CallbackQuery, state: FSMContext, session: As
             await callback.message.answer(texts.CHANNEL_PRIVATE_LINK_ERROR)
             await callback.answer()
             return
-    duplicate = await session.scalar(select(Channel.id).where(Channel.chat_id == chat.id))
+    duplicate = await session.scalar(select(Channel.id).where(
+        Channel.chat_id == chat.id, Channel.holat.in_(["faol", "xato"])
+    ))
     pending = await session.scalar(select(ChannelRequest.id).where(
-        ChannelRequest.chat_id == chat.id, ChannelRequest.holat.in_(["band", "kutilmoqda"])
+        ChannelRequest.chat_id == chat.id,
+        or_(
+            ChannelRequest.holat == "kutilmoqda",
+            and_(ChannelRequest.holat == "band", ChannelRequest.reserved_until > datetime.now(timezone.utc))
+        )
     ).limit(1))
     if duplicate or pending:
         await callback.message.answer(texts.CHANNEL_DUPLICATE)
