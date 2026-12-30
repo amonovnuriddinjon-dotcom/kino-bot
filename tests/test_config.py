@@ -1,14 +1,45 @@
+import pytest
+from pydantic import ValidationError
+
 from config import Settings
 
 
-def make(**kw):
-    return Settings(_env_file=None, bot_token="x", **kw)
+def make_settings(**overrides):
+    values = {
+        "bot_token": "test-token",
+        "database_url": "postgresql://user:pass@localhost:5432/kino",
+        "admin_ids": "123456, 789012",
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
 
 
-def test_admins():
-    assert make(database_url="x", admin_ids="1, 2,").admins == {1, 2}
+def test_admin_ids_are_parsed_and_normalized():
+    settings = make_settings(admin_ids="123456, 789012,")
+    assert settings.admins == {123456, 789012}
+    assert settings.admin_ids == "123456,789012"
 
 
-def test_db_url():
-    s = make(database_url="postgresql://u:p@h:5432/d")
-    assert s.db_url == "postgresql+asyncpg://u:p@h:5432/d"
+def test_empty_admin_list_is_rejected():
+    with pytest.raises(ValidationError):
+        make_settings(admin_ids=" , ")
+
+
+def test_non_numeric_admin_id_is_rejected():
+    with pytest.raises(ValidationError):
+        make_settings(admin_ids="123456,admin")
+
+
+def test_postgresql_url_is_converted_for_asyncpg():
+    settings = make_settings(database_url="postgresql://user:pass@db:5432/kino")
+    assert settings.db_url == "postgresql+asyncpg://user:pass@db:5432/kino"
+
+
+def test_legacy_postgres_url_is_converted_for_asyncpg():
+    settings = make_settings(database_url="postgres://user:pass@db:5432/kino")
+    assert settings.db_url == "postgresql+asyncpg://user:pass@db:5432/kino"
+
+
+def test_already_async_database_url_is_not_changed():
+    url = "postgresql+asyncpg://user:pass@db:5432/kino"
+    assert make_settings(database_url=url).db_url == url

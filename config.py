@@ -1,29 +1,67 @@
 from functools import lru_cache
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    """Ilovaning barcha maxfiy va muhitga bog'liq sozlamalari."""
 
-    bot_token: str
-    database_url: str
-    admin_ids: str = ""
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    bot_token: str = Field(min_length=1)
+    database_url: str = Field(min_length=1)
+    admin_ids: str = Field(min_length=1)
+
     admin_username: str = ""
+    card_number: str = ""
+    card_holder: str = ""
+    post_channel_id: int | None = None
+    storage_channel_id: int | None = None
+
+    api_id: int | None = None
+    api_hash: str = ""
+    deepseek_api_key: str = ""
+    deepseek_model: str = "deepseek-chat"
+    groq_api_key: str = ""
+
+    @field_validator("admin_ids")
+    @classmethod
+    def validate_admin_ids(cls, value: str) -> str:
+        ids = [item.strip() for item in value.split(",") if item.strip()]
+        if not ids:
+            raise ValueError("ADMIN_IDS kamida bitta Telegram ID bo'lishi kerak")
+        if any(not item.isdecimal() or int(item) <= 0 for item in ids):
+            raise ValueError("ADMIN_IDS faqat musbat sonlardan iborat bo'lishi kerak")
+        return ",".join(ids)
+
+    @field_validator("bot_token", "database_url")
+    @classmethod
+    def validate_required_strings(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Qiymat bo'sh bo'lishi mumkin emas")
+        return value
 
     @property
     def admins(self) -> set[int]:
-        return {int(x) for x in self.admin_ids.split(",") if x.strip()}
+        """ADMIN_IDS qiymatini admin Telegram ID'lari to'plamiga aylantiradi."""
+        return {int(item) for item in self.admin_ids.split(",")}
 
     @property
     def db_url(self) -> str:
-        # Railway "postgresql://" beradi, asyncpg uchun drayver qo'shamiz
+        """Railway PostgreSQL URL'ini asyncpg drayveriga moslaydi."""
         for prefix in ("postgresql://", "postgres://"):
             if self.database_url.startswith(prefix):
                 return "postgresql+asyncpg://" + self.database_url[len(prefix):]
         return self.database_url
 
 
-@lru_cache
+@lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings()
