@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot import texts
 from bot.keyboards.payments import admin_contact, payment_review, subscription_plans
 from bot.services.subscriptions import PLANS, active_subscription, grant_subscription
-from bot.services.channels import clear_membership_cache
+from bot.services.channels import clear_membership_cache, clear_all_membership_cache
+from bot.services.paid_channels import CHANNEL_DAYS
 from bot.states.payments import SubscriptionPurchase
 from config import get_settings
 from db.models import ChannelRequest, Payment, User
@@ -168,9 +169,7 @@ async def approve_payment(callback: CallbackQuery, session: AsyncSession):
         until = subscription.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M") if subscription else "noma'lum"
         user_message = texts.PAYMENT_APPROVED.format(until=until)
     elif payment.turi == "kanal":
-        from datetime import timedelta
         from db.models import Channel, ChannelRequest
-        from bot.services.channels import clear_all_membership_cache
         request = await session.scalar(select(ChannelRequest).where(
             ChannelRequest.id == payment.ref_id
         ).with_for_update())
@@ -200,7 +199,7 @@ async def approve_payment(callback: CallbackQuery, session: AsyncSession):
         channel.holat = "faol"
         channel.owner_id = payment.user_id
         channel.boshlanish = now
-        channel.tugash = now + timedelta(days=14)
+        channel.tugash = now + timedelta(days=CHANNEL_DAYS)
         channel.eslatma_yuborilgan = False
         request.holat = "tasdiqlangan"
         payment.holat = "tasdiqlangan"
