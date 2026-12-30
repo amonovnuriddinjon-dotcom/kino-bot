@@ -22,7 +22,7 @@ def validate_clips(clips: list[dict], duration: float) -> list[dict]:
 
 def choose_clips(segments: list[dict], scenes: list[float], audio_points: list[float],
                  duration: float, api_key: str, model: str = "deepseek-chat") -> list[dict]:
-    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
+    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com", max_retries=5)
     transcript = json.dumps(segments, ensure_ascii=False)
     for attempt in range(3):
         prompt = (
@@ -42,7 +42,6 @@ def choose_clips(segments: list[dict], scenes: list[float], audio_points: list[f
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
-            response_format={"type": "json_object"},
         )
         content = response.choices[0].message.content or ""
         try:
