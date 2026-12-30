@@ -56,7 +56,9 @@ async def ad_yes(callback: CallbackQuery, state: FSMContext, session: AsyncSessi
         return
     await state.clear()
     await state.set_state(AdPurchase.material)
-    await callback.message.answer(texts_ads.MATERIAL)
+    await callback.message.answer(
+        texts_ads.MATERIAL, reply_markup=buttons(("❌ Bekor qilish", "ads:no"))
+    )
     await callback.answer()
 
 
@@ -83,9 +85,12 @@ async def ad_material(message: Message, state: FSMContext):
 async def ad_confirm(callback: CallbackQuery, state: FSMContext):
     settings = get_settings()
     await state.set_state(AdPurchase.receipt)
-    await callback.message.answer(texts_ads.CARD.format(
-        card=settings.card_number, holder=html.quote(settings.card_holder or "Ko'rsatilmagan")
-    ))
+    await callback.message.answer(
+        texts_ads.CARD.format(
+            card=settings.card_number, holder=html.quote(settings.card_holder or "Ko'rsatilmagan")
+        ),
+        reply_markup=buttons(("❌ Bekor qilish", "ads:no")),
+    )
     await callback.answer()
 
 
