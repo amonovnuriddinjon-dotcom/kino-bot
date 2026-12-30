@@ -6,8 +6,9 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
-from bot.handlers import ads, channels, movies, payments, start
+from bot.handlers import admin, ads, channels, movies, payments, start
 from bot.services.broadcasts import broadcast_loop
+from bot.services.backup import daily_backup_loop
 from bot.services.subscriptions import reminder_loop
 from bot.services.paid_channels import paid_channel_lifecycle_loop
 from bot.middlewares.reset import ResetFlowMiddleware
@@ -46,6 +47,7 @@ async def main():
     dp.include_router(movies.router)
     dp.include_router(channels.router)
     dp.include_router(ads.router)
+    dp.include_router(admin.router)
     dp.include_router(start.router)
     tasks = []
     try:
@@ -58,6 +60,7 @@ async def main():
             asyncio.create_task(reminder_loop(bot, sessionmaker)),
             asyncio.create_task(paid_channel_lifecycle_loop(bot, sessionmaker)),
             asyncio.create_task(broadcast_loop(bot, sessionmaker)),
+            asyncio.create_task(daily_backup_loop(bot)),
         ]
         await dp.start_polling(bot)
     finally:
