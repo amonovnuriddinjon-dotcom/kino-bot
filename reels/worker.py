@@ -1,0 +1,233 @@
+"""Alohida VPS'da ishlaydigan Reels worker: python -m reels.worker."""
+import asyncio
+import logging
+import socket
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from aiogram import Bot
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+from sqlalchemy import select
+
+from config import get_settings
+from db.base import create_engine, make_sessionmaker
+from db.models import Movie, ReelsJob, Transcript, WorkerSession
+from reels.download import download_authorized_video
+from reels.detect import detect_audio_activity, detect_scene_boundaries, probe_duration
+from reels.queue import claim_next_job, extend_lease, fail_or_retry
+from reels.render import render_clip
+from reels.select_clips import choose_clips
+from reels.transcribe import transcribe_to_uzbek
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("reels.worker")
+
+
+async def telethon_client(sessionmaker, settings) -> TelegramClient:
+    if not settings.api_id or not settings.api_hash or not settings.storage_channel_id:
+        raise RuntimeError("Worker uchun API_ID, API_HASH va STORAGE_CHANNEL_ID kerak.")
+    async with sessionmaker() as session:
+        stored = await session.get(WorkerSession, 1)
+        session_string = stored.session_string if stored else ""
+    client = TelegramClient(StringSession(session_string or ""), settings.api_id, settings.api_hash)
+    await client.connect()
+    if not await client.is_user_authorized():
+        await client.disconnect()
+        client = TelegramClient(StringSession(), settings.api_id, settings.api_hash)
+        await client.start(bot_token=settings.bot_token)
+        session_string = client.session.save()
+        async with sessionmaker() as session:
+            stored = await session.get(WorkerSession, 1)
+            if stored is None:
+                session.add(WorkerSession(id=1, session_string=session_string))
+            else:
+                stored.session_string = session_string
+            await session.commit()
+    return client
+
+
+def _preview_text(segments: list[dict]) -> str:
+    lines = ["📝 <b>5 daqiqalik o'zbekcha subtitr namunasi</b>", "Tarjima sifatini tekshiring:"]
+    for item in segments:
+        if float(item["start"]) > 300:
+            break
+        stamp = int(item["start"])
+        lines.append(f"<code>{stamp//60:02}:{stamp%60:02}</code> {item['text']}")
+    result = "\n".join(lines)
+    return result[:3600] + ("\n…" if len(result) > 3600 else "")
+
+
+def _approval_keyboard(job_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Tarjima yaxshi — davom etish", callback_data=f"reels:approve:{job_id}")],
+        [InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"reels:reject:{job_id}")],
+    ])
+
+
+async def _notify_admins(bot: Bot, admins: set[int], text: str, reply_markup=None) -> None:
+    for admin_id in admins:
+        try:
+            await bot.send_message(admin_id, text, reply_markup=reply_markup)
+        except Exception:
+            log.exception("Adminga Reels xabari yuborilmadi: %s", admin_id)
+
+
+async def _download_from_storage(client, storage_channel_id: int, message_id: int, path: Path) -> Path:
+    message = await client.get_messages(storage_channel_id, ids=message_id)
+    if message is None or not message.media:
+        raise RuntimeError("Ombor kanalida kino videosi topilmadi.")
+    result = await client.download_media(message, file=str(path))
+    if not result:
+        raise RuntimeError("Telegram'dan video yuklab olinmadi.")
+    return Path(result)
+
+
+async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
+    async with sessionmaker() as session:
+        job = await session.get(ReelsJob, job_id)
+        movie = await session.get(Movie, job.movie_id)
+        url = (job.payload or {}).get("url") or movie.source_url
+        code, title = movie.kod, movie.nom
+    with tempfile.TemporaryDirectory(prefix="kino-download-") as temp:
+        video = await asyncio.to_thread(download_authorized_video, url, temp)
+        sent = await client.send_file(
+            settings.storage_channel_id, str(video),
+            caption=f"Kino kodi: {code} — {title}",
+            supports_streaming=True,
+        )
+    async with sessionmaker() as session:
+        movie = await session.get(Movie, job.movie_id)
+        job = await session.get(ReelsJob, job_id)
+        movie.ombor_msg_id = sent.id
+        movie.source_url = None
+        job.turi = "lavha"
+        job.payload = {"step": "transcribe"}
+        job.holat = "pending"
+        job.worker_id = None
+        job.locked_until = None
+        await session.commit()
+    await _notify_admins(bot, settings.admins, f"✅ <b>{title}</b> (kod: {code}) yuklandi. Endi Reels tayyorlanadi.")
+
+
+async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
+    async with sessionmaker() as session:
+        job = await session.get(ReelsJob, job_id)
+        movie = await session.get(Movie, job.movie_id)
+        payload = dict(job.payload or {})
+        code, title, message_id = movie.kod, movie.nom, movie.ombor_msg_id
+        transcript = await session.get(Transcript, movie.kod)
+        if payload.get("step") == "render" and transcript:
+            segments = transcript.segments
+        else:
+            segments = None
+    with tempfile.TemporaryDirectory(prefix="kino-reels-") as temp:
+        work = Path(temp)
+        video = await _download_from_storage(client, settings.storage_channel_id, message_id, work / "source.mp4")
+        if segments is None:
+            segments = await transcribe_to_uzbek(video, work, settings.groq_api_key, settings.deepseek_api_key)
+            async with sessionmaker() as session:
+                transcript = await session.get(Transcript, code)
+                if transcript is None:
+                    session.add(Transcript(movie_id=code, segments=segments))
+                else:
+                    transcript.segments = segments
+                job = await session.get(ReelsJob, job_id)
+                job.holat = "waiting_approval"
+                job.payload = {"step": "awaiting_transcript_approval"}
+                job.worker_id = None
+                job.locked_until = None
+                await session.commit()
+            await _notify_admins(bot, settings.admins, _preview_text(segments), _approval_keyboard(job_id))
+            return
+        scenes, audio_points = await asyncio.gather(
+            asyncio.to_thread(detect_scene_boundaries, video),
+            asyncio.to_thread(detect_audio_activity, video),
+        )
+        duration = await asyncio.to_thread(probe_duration, video)
+        clips = await asyncio.to_thread(
+            choose_clips, segments, scenes, audio_points, duration, settings.deepseek_api_key
+        )
+        for index, clip in enumerate(clips, 1):
+            output = work / f"reels-{index}.mp4"
+            await asyncio.to_thread(render_clip, video, segments, clip, output, code)
+            caption = (
+                f"🎬 <b>{title}</b> — {index}-lavha\n"
+                f"🔢 Kino kodi: <code>{code}</code>\n"
+                f"⏱ {int(clip['oxiri']-clip['boshi'])} soniya"
+            )
+            for admin_id in settings.admins:
+                try:
+                    await bot.send_video(admin_id, output, caption=caption, supports_streaming=True)
+                except Exception:
+                    log.exception("Tayyor Reels adminga yuborilmadi: %s", admin_id)
+        async with sessionmaker() as session:
+            job = await session.get(ReelsJob, job_id)
+            job.holat = "completed"
+            job.completed_at = datetime.now(timezone.utc)
+            job.worker_id = None
+            job.locked_until = None
+            await session.commit()
+        await _notify_admins(bot, settings.admins, f"✅ <b>{title}</b> uchun 2 ta Reels tayyor. Kino kodi: {code}")
+
+
+async def process_job(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
+    async with sessionmaker() as session:
+        job = await session.get(ReelsJob, job_id)
+        kind = job.turi
+    if kind == "yuklash":
+        await _process_download(job_id, sessionmaker, client, settings, bot)
+    elif kind == "lavha":
+        await _process_reels(job_id, sessionmaker, client, settings, bot)
+    else:
+        raise RuntimeError(f"Noma'lum Reels vazifa turi: {kind}")
+
+
+async def _heartbeat(sessionmaker, job_id: int, worker_id: str):
+    while True:
+        await asyncio.sleep(120)
+        await extend_lease(sessionmaker, job_id, worker_id)
+
+
+async def main():
+    settings = get_settings()
+    if not settings.api_id or not settings.api_hash:
+        raise RuntimeError("Railway/VPS Variables ichida API_ID va API_HASH kiriting.")
+    engine = create_engine(settings.db_url)
+    sessionmaker = make_sessionmaker(settings.db_url, engine=engine)
+    bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    client = await telethon_client(sessionmaker, settings)
+    worker_id = socket.gethostname()
+    log.info("Reels worker ishga tushdi: %s", worker_id)
+    try:
+        while True:
+            job_id = await claim_next_job(sessionmaker, worker_id)
+            if job_id is None:
+                await asyncio.sleep(5)
+                continue
+            heartbeat = asyncio.create_task(_heartbeat(sessionmaker, job_id, worker_id))
+            try:
+                await process_job(job_id, sessionmaker, client, settings, bot)
+            except Exception as exc:
+                log.exception("Reels vazifa xatosi: %s", job_id)
+                final = await fail_or_retry(sessionmaker, job_id, str(exc))
+                if final:
+                    await _notify_admins(
+                        bot, settings.admins,
+                        f"❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajarilmadi.\n{str(exc)[:700]}",
+                    )
+            finally:
+                heartbeat.cancel()
+                await asyncio.gather(heartbeat, return_exceptions=True)
+    finally:
+        await client.disconnect()
+        await bot.session.close()
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
