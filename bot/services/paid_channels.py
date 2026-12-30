@@ -9,6 +9,9 @@ PAID_CHANNEL_SLOTS = 6
 RESERVATION_MINUTES = 30
 LOCK_KEY = 58219473
 
+def has_free_slot(active_channels: int, held_requests: int) -> bool:
+    return active_channels >= 0 and held_requests >= 0 and active_channels + held_requests < PAID_CHANNEL_SLOTS
+
 async def slot_status(session: AsyncSession, now: datetime | None = None, *, exclude_request_id: int | None = None) -> tuple[bool, datetime | None, int, int]:
     now = now or datetime.now(timezone.utc)
     active = await session.execute(select(Channel).where(
@@ -29,7 +32,7 @@ async def slot_status(session: AsyncSession, now: datetime | None = None, *, exc
     ]
     used = len(active_rows) + len(reserved_rows)
     earliest = min((item.tugash for item in active_rows if item.tugash), default=None)
-    return used < PAID_CHANNEL_SLOTS, earliest, used, len(reserved_rows)
+    return has_free_slot(len(active_rows), len(reserved_rows)), earliest, used, len(reserved_rows)
 
 async def reserve_slot(session: AsyncSession, request: ChannelRequest, now: datetime | None = None) -> tuple[bool, datetime | None, str]:
     now = now or datetime.now(timezone.utc)
