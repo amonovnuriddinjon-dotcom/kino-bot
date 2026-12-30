@@ -91,3 +91,5 @@ REELS_STATUS = {
     "failed": "❌ Xato",
 }
 REELS_KINDS = {"yuklash": "Havoladan yuklash", "lavha": "2 ta Reels", "sharh": "Sharhli video"}
+
+REELS_POST_FAILED = "⚠️ Kino yuklandi, lekin kanalga post chiqarishda xato yuz berdi. Reels tayyorlash davom etadi."
