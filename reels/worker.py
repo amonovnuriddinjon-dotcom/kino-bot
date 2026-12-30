@@ -54,13 +54,17 @@ async def telethon_client(sessionmaker, settings) -> TelegramClient:
 
 def _preview_text(segments: list[dict]) -> str:
     lines = ["📝 <b>5 daqiqalik o'zbekcha subtitr namunasi</b>", "Tarjima sifatini tekshiring:"]
+    current_length = sum(len(line) for line in lines)
     for item in segments:
         if float(item["start"]) > 300:
             break
         stamp = int(item["start"])
-        lines.append(f"<code>{stamp//60:02}:{stamp%60:02}</code> {html.quote(str(item['text'])[:180])}")
-    result = "\n".join(lines)
-    return result[:3600] + ("\n…" if len(result) > 3600 else "")
+        line = f"<code>{stamp//60:02}:{stamp%60:02}</code> {html.quote(str(item['text'])[:180])}"
+        if current_length + len(line) + 1 > 3800:
+            break
+        lines.append(line)
+        current_length += len(line) + 1
+    return "\n".join(lines)
 
 
 def _approval_keyboard(job_id: int) -> InlineKeyboardMarkup:
