@@ -49,3 +49,39 @@ Tiklashdan oldin mavjud bazaning alohida nusxasini oling. `DATABASE_URL` maxfiy 
 ## Bekor qilish
 
 Adminning ko'p bosqichli jarayonida `/cancel` yuborib bekor qilish mumkin.
+
+
+## 8-bosqich: Reels Worker
+
+Worker alohida VPS'da ishlaydi; Telegram bot Railway'da qoladi. Ikkalasi bitta PostgreSQL bazasidan foydalanadi.
+
+### Reels jarayoni
+
+1. Admin `/addmovie` orqali video fayl yoki huquqi bor video havolasini yuboradi.
+2. Video ombor kanalida saqlanadi yoki Worker `yt-dlp` orqali havoladan yuklaydi (playlist emas, 2 GB gacha).
+3. Worker Telethon orqali ombor kanalidan videoni yuklab oladi, FFmpeg bilan audioni 16 kHz mono FLAC qiladi.
+4. Groq Whisper `whisper-large-v3` audio matnini vaqt belgilari bilan oladi; DeepSeek matnni o'zbekcha subtitrga tarjima qiladi.
+5. Dastlabki 5 daqiqalik tarjima adminlarga yuboriladi. Admin tasdiqlagach, Worker sahna va ovoz faolligini tahlil qilib, 30–60 soniyalik 2 ta lavhani tanlaydi.
+6. Har lavha 1080×1920 formatda, xira fon, o'zbekcha subtitr va kino kodi suv belgisi bilan render qilinadi. Tayyor videolar adminlarga yuboriladi.
+
+Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang. DRM yoki boshqa himoyani aylanib o'tish amalga oshirilmaydi.
+
+### Worker VPS talablari
+
+- Ubuntu 22.04/24.04 yoki Docker.
+- Kamida 4 GB RAM, 10 GB bo'sh disk; tavsiya etilgan disk: 40 GB NVMe.
+- FFmpeg, Python 3.12 va loyiha `requirements.txt`.
+- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY`.
+- VPS Railway'dan tashqarida bo'lsa, `DATABASE_URL` uchun Railway PostgreSQL'ning tashqi/public ulanish manzilidan foydalaning. Ichki Railway host tashqi VPS'dan ochilmasligi mumkin.
+
+### Ishga tushirish
+
+Loyiha kodini VPS'ga joylashtirib, Python 3.12 muhitida `pip install -r requirements.txt` bajaring. `ffmpeg` tizimga o'rnatilgan bo'lishi kerak. Kerakli Variables'ni VPS muhitiga kiriting va:
+
+```bash
+python -m reels.worker
+```
+
+Docker ishlatilsa, shu repodagi Dockerfile FFmpeg va PostgreSQL client'ni o'rnatadi; container start command sifatida `python -m reels.worker` belgilanadi. Bot Railway'da migratsiyani bajarganidan keyin Worker'ni ishga tushiring.
+
+Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions` jadvalida saqlaydi. Bu jadval va PostgreSQL ulanish ma'lumotlari maxfiy hisoblanadi. `/reels` oxirgi 10 ta vazifa holatini ko'rsatadi; tarjima namunasi admin tasdig'ini kutadi.
