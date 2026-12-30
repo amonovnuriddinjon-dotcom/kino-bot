@@ -127,7 +127,9 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
     if existing_message_id:
         stored_message_id = existing_message_id
     else:
-        with tempfile.TemporaryDirectory(prefix="kino-download-") as temp:
+        storage_root = Path("storage")
+        storage_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="kino-download-", dir=storage_root) as temp:
             video = await asyncio.to_thread(download_authorized_video, url, temp)
             sent = await client.send_file(
                 settings.storage_channel_id, str(video),
@@ -182,7 +184,9 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
         code, title, message_id = movie.kod, movie.nom, movie.ombor_msg_id
         transcript = await session.get(Transcript, movie.kod)
         segments = transcript.segments if step == "render" and transcript else None
-    with tempfile.TemporaryDirectory(prefix="kino-reels-") as temp:
+    storage_root = Path("storage")
+    storage_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="kino-reels-", dir=storage_root) as temp:
         work = Path(temp)
         video = await _download_from_storage(client, settings.storage_channel_id, message_id, work / "source.mp4")
         if step in {"transcribe", "awaiting_transcript_approval"}:
@@ -291,6 +295,7 @@ async def main():
         lock_acquired = bool(await lock_connection.scalar(text("SELECT pg_try_advisory_lock(82910408)")))
         if not lock_acquired:
             raise RuntimeError(texts.REELS_WORKER_BUSY)
+        Path("storage").mkdir(parents=True, exist_ok=True)
         client = await telethon_client(sessionmaker, settings)
         worker_id = socket.gethostname()
         log.info("Reels worker ishga tushdi: %s", worker_id)
@@ -307,13 +312,6 @@ async def main():
                 log.exception("Reels vazifa xatosi: %s", job_id)
                 final = await fail_or_retry(sessionmaker, job_id, str(exc))
                 if final:
-                    async with sessionmaker() as session:
-                        failed_job = await session.get(ReelsJob, job_id)
-                        if failed_job:
-                            failed_movie = await session.get(Movie, failed_job.movie_id)
-                            if failed_movie and failed_movie.holat == "tayyorlanmoqda":
-                                failed_movie.holat = "xato"
-                            await session.commit()
                     await _notify_admins(
                         bot, settings.admins,
                         texts.REELS_JOB_FAILED.format(job_id=job_id, error=html.quote(str(exc)[:700])),
