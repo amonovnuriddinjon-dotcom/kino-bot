@@ -81,6 +81,10 @@ async def verify_channel(callback: CallbackQuery, state: FSMContext, session: As
     await expire_old_reservations(session)
     data = await state.get_data()
     settings = get_settings()
+    if not data.get("channel_forward_id") and not data.get("channel_username"):
+        await callback.message.answer(texts.CHANNEL_NOT_FOUND + " Qaytadan boshlash uchun menyudan foydalaning.")
+        await callback.answer()
+        return
     try:
         if data.get("channel_forward_id"):
             chat = await callback.bot.get_chat(data["channel_forward_id"])
