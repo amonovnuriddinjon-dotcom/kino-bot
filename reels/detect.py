@@ -27,7 +27,7 @@ def detect_audio_activity(video_path: Path) -> list[float]:
     ]
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     peaks: list[tuple[float, float]] = []
-    second = 0
+    elapsed = 0.0
     try:
         while True:
             chunk = process.stdout.read(8000 * 2)
@@ -38,8 +38,8 @@ def detect_audio_activity(video_path: Path) -> list[float]:
                 break
             samples = struct.unpack("<" + "h" * (usable // 2), chunk[:usable])
             rms = math.sqrt(sum(sample * sample for sample in samples) / len(samples))
-            peaks.append((float(second), rms))
-            second += 1
+            peaks.append((elapsed, rms))
+            elapsed += len(samples) / 8000
         return [point for point, _ in sorted(peaks, key=lambda item: item[1], reverse=True)[:40]]
     finally:
         if process.stdout:
