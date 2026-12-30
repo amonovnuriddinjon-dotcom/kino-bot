@@ -122,6 +122,8 @@ async def run_job(bot: Bot, session, job: Broadcast) -> None:
     await session.commit()
     if job.ad_id:
         await finish_ad(bot, session, job.ad_id)
+    elif job.turi == "sendusers":
+        await finish_sendusers(bot, job)
 
 
 async def finish_ad(bot: Bot, session, ad_id: int) -> None:
@@ -142,6 +144,18 @@ async def finish_ad(bot: Bot, session, ad_id: int) -> None:
             await bot.send_message(chat_id, report)
         except TelegramAPIError:
             log.warning("Hisobot yuborilmadi: %s", chat_id)
+
+ 
+async def finish_sendusers(bot: Bot, job: Broadcast) -> None:
+    report = (
+        f"📨 Ommaviy xabar #{job.id} tugadi.\n"
+        f"Yetdi: {job.yetdi}\nYetmadi: {job.yetmadi}"
+    )
+    for admin_id in get_settings().admins:
+        try:
+            await bot.send_message(admin_id, report)
+        except TelegramAPIError:
+            log.warning("Ommaviy yuborish hisoboti yuborilmadi: %s", admin_id)
 
 
 async def broadcast_loop(bot: Bot, sessionmaker) -> None:
