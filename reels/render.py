@@ -41,7 +41,11 @@ def render_clip(video: Path, segments: list[dict], clip: dict, output: Path, mov
         "Outline=2,Shadow=1,Alignment=2,MarginV=180',"
         f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
         f"text='KINO KODI: {movie_code}':fontcolor=white:fontsize=30:"
-        "box=1:boxcolor=black@0.45:x=(w-text_w)/2:y=55[v]"
+        "box=1:boxcolor=black@0.45:x=(w-text_w)/2:y=55,"
+        f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
+        f"text='Kino kodi: {movie_code}':fontcolor=white:fontsize=38:"
+        "box=1:boxcolor=black@0.65:x=(w-text_w)/2:y=h-150:"
+        f"enable='gte(t,{max(0.0, end-start-3.0):.2f})'[v]"
     )
     command = [
         "ffmpeg", "-y", "-ss", str(start), "-t", str(end-start), "-i", str(video),
