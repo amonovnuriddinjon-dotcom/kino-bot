@@ -1,4 +1,5 @@
-from datetime import datetime, timezone\nfrom zoneinfo import ZoneInfo
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -152,6 +153,7 @@ async def approve_payment(callback: CallbackQuery, session: AsyncSession):
     payment.admin_id = callback.from_user.id
     payment.hal_qilingan = datetime.now(timezone.utc)
     await session.commit()
+    clear_membership_cache(payment.user_id)
     subscription = await active_subscription(session, payment.user_id)
     until = subscription.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M") if subscription else "noma'lum"
     try:
