@@ -78,7 +78,7 @@ def _translate_segments(segments: list[dict], api_key: str, model: str) -> list[
     return translated
 
 
-async def transcribe_to_uzbek(video: Path, work_dir: Path, groq_key: str, deepseek_key: str, deepseek_model: str = "deepseek-chat") -> list[dict]:
+async def transcribe_to_uzbek(video: Path, work_dir: Path, groq_key: str, deepseek_key: str, deepseek_model: str = "deepseek-chat", max_seconds: float | None = None) -> list[dict]:
     if not groq_key or not deepseek_key:
         raise RuntimeError("GROQ_API_KEY va DEEPSEEK_API_KEY sozlanishi kerak.")
     audio_path = work_dir / "audio.flac"
@@ -86,6 +86,8 @@ async def transcribe_to_uzbek(video: Path, work_dir: Path, groq_key: str, deepse
     chunk_seconds = 600
     raw_segments: list[dict] = []
     duration = await asyncio.to_thread(_probe_duration, audio_path)
+    if max_seconds is not None:
+        duration = min(duration, max_seconds)
     for offset in range(0, int(duration) + 1, chunk_seconds):
         chunk = work_dir / f"audio-{offset}.flac"
         await asyncio.to_thread(
