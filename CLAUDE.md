@@ -210,7 +210,7 @@ GROQ_API_KEY
       Tayyor: joylar to'lganda chek so'ralmaydi.
 - [x] 6. Reklama, yuborish navbati, /ads. Tayyor: vaqtida keladi, takrorlanmaydi.
 - [x] 7. Yordam, /stats, /sendusers, kunlik zaxira. Tayyor: zaxira fayli adminga keladi.
-- [ ] 8. Worker: matn olish, 1 va 2-reels, /reels, link orqali yuklash.
+- [x] 8. Worker: matn olish, 1 va 2-reels, /reels, link orqali yuklash.
       Tayyor: kino qo'shilgach 2 ta reels keladi.
 - [ ] 9. Sharhli reels. Tayyor: matn tasdiqlangach video keladi.
 - [ ] 10. Yakuniy tekshiruv: zaxiradan tiklash sinovi, loglar, xato holatlari.
