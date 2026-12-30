@@ -1,5 +1,6 @@
-"""Sahna chegaralari va ovoz faolligi nuqtalarini aniqlash."""
-import re
+"""Sahna chegaralari va sekundlik audio RMS cho'qqilarini aniqlash."""
+import math
+import struct
 import subprocess
 from pathlib import Path
 
@@ -19,16 +20,31 @@ def detect_scene_boundaries(video_path: Path) -> list[float]:
 
 
 def detect_audio_activity(video_path: Path) -> list[float]:
-    result = subprocess.run(
-        ["ffmpeg", "-i", str(video_path), "-vn", "-af", "silencedetect=noise=-32dB:d=0.35",
-         "-f", "null", "-"],
-        capture_output=True, text=True,
-    )
-    output = result.stderr
-    silence_ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9.]+)", output)]
-    silence_starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)", output)]
-    # Jimlik oralig'idan keyin boshlangan ovozli qismlar faollik nuqtasi sifatida beriladi.
-    return sorted(set(silence_ends + [max(0.0, x - 1.0) for x in silence_starts]))
+    """Audio oqimini sekundlik bo'laklarda o'lchab, eng baland 40 nuqtani qaytaradi."""
+    command = [
+        "ffmpeg", "-v", "error", "-i", str(video_path), "-vn",
+        "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1",
+    ]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    peaks: list[tuple[float, float]] = []
+    second = 0
+    try:
+        while True:
+            chunk = process.stdout.read(8000 * 2)
+            if not chunk:
+                break
+            usable = len(chunk) - (len(chunk) % 2)
+            if not usable:
+                break
+            samples = struct.unpack("<" + "h" * (usable // 2), chunk[:usable])
+            rms = math.sqrt(sum(sample * sample for sample in samples) / len(samples))
+            peaks.append((float(second), rms))
+            second += 1
+        return [point for point, _ in sorted(peaks, key=lambda item: item[1], reverse=True)[:40]]
+    finally:
+        if process.stdout:
+            process.stdout.close()
+        process.wait()
 
 
 def probe_duration(video_path: Path) -> float:
