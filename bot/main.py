@@ -7,6 +7,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
 from bot.handlers import movies, payments, start
+from bot.services.subscriptions import reminder_loop
 from bot.middlewares.user import ThrottleMiddleware, UserMiddleware
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
@@ -40,14 +41,22 @@ async def main():
     dp.include_router(payments.router)
     dp.include_router(movies.router)
     dp.include_router(start.router)
+    reminder_task = None
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         log.info("PostgreSQL bilan aloqa muvaffaqiyatli")
         await bot.delete_webhook()
         log.info("Bot ishga tushdi")
+        reminder_task = asyncio.create_task(reminder_loop(bot, sessionmaker))
         await dp.start_polling(bot)
     finally:
+        if reminder_task is not None:
+            reminder_task.cancel()
+            try:
+                await reminder_task
+            except asyncio.CancelledError:
+                pass
         await bot.session.close()
         await engine.dispose()
 
