@@ -44,3 +44,38 @@ def test_telethon_session_is_encrypted_at_rest():
     assert _decrypt_session(encrypted, "12345:bot-token-secret") == plain
     with pytest.raises(InvalidToken):
         _decrypt_session(encrypted, "different-bot-token")
+
+
+def test_preview_segments_are_limited_to_300_seconds():
+    from reels.transcribe import _limit_segments
+
+    segments = [
+        {"start": 10, "end": 12, "text": "Birinchi"},
+        {"start": 298, "end": 305, "text": "Oxirgi"},
+        {"start": 300, "end": 310, "text": "Limitdan tashqari"},
+    ]
+    limited = _limit_segments(segments, 300)
+
+    assert limited == [
+        {"start": 10, "end": 12, "text": "Birinchi"},
+        {"start": 298, "end": 300, "text": "Oxirgi"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("offset", "duration", "expected"),
+    [(0, 300, 300), (250, 300, 50), (300, 300, 0)],
+)
+def test_preview_chunk_never_exceeds_effective_duration(offset, duration, expected):
+    from reels.transcribe import _chunk_length
+
+    assert _chunk_length(offset, duration) == expected
+
+
+def test_preview_text_constants_use_real_newlines():
+    from bot import texts
+
+    assert "\\n" not in texts.ADD_MOVIE_SOURCE_PROMPT
+    assert "\n" in texts.ADD_MOVIE_SOURCE_PROMPT
+    assert "\\n" not in texts.REELS_CLIP_CAPTION
+    assert texts.REELS_CLIP_CAPTION.count("\n") == 2

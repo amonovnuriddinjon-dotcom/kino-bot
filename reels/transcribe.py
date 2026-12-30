@@ -86,13 +86,17 @@ async def transcribe_to_uzbek(video: Path, work_dir: Path, groq_key: str, deepse
     chunk_seconds = 600
     raw_segments: list[dict] = []
     duration = await asyncio.to_thread(_probe_duration, audio_path)
+    effective_duration = duration
     if max_seconds is not None:
-        duration = min(duration, max_seconds)
-    for offset in range(0, int(duration) + 1, chunk_seconds):
+        effective_duration = min(duration, max_seconds)
+    for offset in range(0, int(effective_duration) + 1, chunk_seconds):
+        chunk_length = _chunk_length(offset, effective_duration, chunk_seconds)
+        if chunk_length <= 0:
+            break
         chunk = work_dir / f"audio-{offset}.flac"
         await asyncio.to_thread(
             subprocess.run,
-            ["ffmpeg", "-y", "-ss", str(offset), "-t", str(chunk_seconds), "-i", str(audio_path),
+            ["ffmpeg", "-y", "-ss", str(offset), "-t", str(chunk_length), "-i", str(audio_path),
              "-c:a", "copy", str(chunk)],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
@@ -103,7 +107,30 @@ async def transcribe_to_uzbek(video: Path, work_dir: Path, groq_key: str, deepse
         chunk.unlink(missing_ok=True)
     if not raw_segments:
         raise RuntimeError("Whisper audio ichidan matn topmadi.")
+    if max_seconds is not None:
+        raw_segments = _limit_segments(raw_segments, effective_duration)
+        if not raw_segments:
+            raise RuntimeError("Whisper 5 daqiqalik audio ichidan matn topmadi.")
     return await asyncio.to_thread(_translate_segments, raw_segments, deepseek_key, deepseek_model)
+
+
+def _chunk_length(offset: int, duration: float, chunk_seconds: int = 600) -> float:
+    return min(float(chunk_seconds), max(0.0, duration - offset))
+
+
+def _limit_segments(segments: list[dict], duration: float) -> list[dict]:
+    limited = []
+    for segment in segments:
+        start = float(segment["start"])
+        end = float(segment["end"])
+        if start >= duration:
+            continue
+        limited.append({
+            "start": start,
+            "end": min(end, duration),
+            "text": str(segment["text"]).strip(),
+        })
+    return [segment for segment in limited if segment["text"] and segment["end"] > segment["start"]]
 
 
 def _probe_duration(audio: Path) -> float:
