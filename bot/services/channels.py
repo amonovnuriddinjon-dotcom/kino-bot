@@ -1,7 +1,7 @@
 import time
 from aiogram import Bot, html
 from aiogram.exceptions import TelegramAPIError
-from sqlalchemy import select, update
+from datetime import datetime, timezone\nfrom sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from config import Settings
 from db.models import Channel
@@ -60,3 +60,7 @@ async def check_membership(bot: Bot, session: AsyncSession, settings: Settings, 
 
 def clear_membership_cache(user_id: int) -> None:
     _cache.pop(user_id, None)
+
+
+def clear_all_membership_cache() -> None:
+    _cache.clear()
