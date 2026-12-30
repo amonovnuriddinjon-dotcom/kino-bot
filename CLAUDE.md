@@ -198,9 +198,9 @@ STORAGE_CHANNEL_ID, DATABASE_URL, API_ID, API_HASH, DEEPSEEK_API_KEY, DEEPSEEK_M
 GROQ_API_KEY
 
 ## 12. Qurish tartibi
-- [ ] 1. Asos: config, baza, Alembic, Dockerfile, .gitignore, requirements.
+- [x] 1. Asos: config, baza, Alembic, Dockerfile, .gitignore, requirements.
       Tayyor: bot Railway'da /start ga javob beradi.
-- [ ] 2. Kanal tekshiruvi va kino berish (sinov uchun oddiy /addmovie: video + nom).
+- [x] 2. Kanal tekshiruvi va kino berish (sinov uchun oddiy /addmovie: video + nom).
       Tayyor: obunasizga tugmalar chiqadi, obunadan keyin kod bo'yicha kino keladi.
 - [ ] 3. To'liq /addmovie, /delmovie, kanal posti, serial.
       Tayyor: post tugmasi aynan o'sha kinoni beradi.
