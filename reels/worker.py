@@ -146,17 +146,21 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
             movie = await session.get(Movie, job.movie_id)
             post_id = movie.post_msg_id
         if not post_id:
-            me = await bot.get_me()
-            caption = f"🎬 <b>{html.quote(title)}</b>\\n🔢 Kino kodi: <code>{code}</code>"
-            keyboard = movie_post_keyboard(me.username, code)
-            if poster_file_id:
-                post = await bot.send_photo(settings.post_channel_id, poster_file_id, caption=caption, reply_markup=keyboard)
-            else:
-                post = await bot.send_message(settings.post_channel_id, caption, reply_markup=keyboard)
-            async with sessionmaker() as session:
-                movie = await session.get(Movie, job.movie_id)
-                movie.post_msg_id = post.message_id
-                await session.commit()
+            try:
+                me = await bot.get_me()
+                caption = f"🎬 <b>{html.quote(title)}</b>\\n🔢 Kino kodi: <code>{code}</code>"
+                keyboard = movie_post_keyboard(me.username, code)
+                if poster_file_id:
+                    post = await bot.send_photo(settings.post_channel_id, poster_file_id, caption=caption, reply_markup=keyboard)
+                else:
+                    post = await bot.send_message(settings.post_channel_id, caption, reply_markup=keyboard)
+                async with sessionmaker() as session:
+                    movie = await session.get(Movie, job.movie_id)
+                    movie.post_msg_id = post.message_id
+                    await session.commit()
+            except Exception:
+                log.exception("Havoladan yuklangan kino kanalga post qilinmadi.")
+                await _notify_admins(bot, settings.admins, texts.REELS_POST_FAILED)
     async with sessionmaker() as session:
         job = await session.get(ReelsJob, job_id)
         job.turi = "lavha"
