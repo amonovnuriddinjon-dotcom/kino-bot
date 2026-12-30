@@ -58,10 +58,6 @@ async def channel_soon(message: Message):
 async def ads_soon(message: Message):
     await message.answer(texts.SOON)
 
-@router.message(F.text == texts.BTN_YORDAM)
-async def help_soon(message: Message):
-    await message.answer("🎬 Kino olish: kino kodini yuboring.\n💎 Obuna: haftalik yoki oylik tarifni tanlab, to'lov chekini yuboring.\n\nNarxlar: 1 hafta — 20 000 so'm, 1 oy — 30 000 so'm.\nReklama xabarlari obunachilarga ham keladi.")
-
 @router.message(F.text)
 async def movie_code(message: Message, session: AsyncSession):
     code = parse_movie_code(message.text)
