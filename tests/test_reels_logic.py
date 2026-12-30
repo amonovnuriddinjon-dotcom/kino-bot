@@ -32,3 +32,15 @@ def test_validates_two_clips_and_orders_them():
 def test_rejects_invalid_clip_sets(clips):
     with pytest.raises(ValueError):
         validate_clips(clips, 120)
+
+
+def test_telethon_session_is_encrypted_at_rest():
+    from cryptography.fernet import InvalidToken
+    from reels.worker import _decrypt_session, _encrypt_session
+
+    plain = "test-telethon-string-session"
+    encrypted = _encrypt_session(plain, "12345:bot-token-secret")
+    assert encrypted != plain
+    assert _decrypt_session(encrypted, "12345:bot-token-secret") == plain
+    with pytest.raises(InvalidToken):
+        _decrypt_session(encrypted, "different-bot-token")
