@@ -1,14 +1,14 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone\nfrom zoneinfo import ZoneInfo
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, Message\nfrom aiogram import html
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import texts
 from bot.keyboards.payments import admin_contact, payment_review, subscription_plans
-from bot.services.subscriptions import PLANS, active_subscription, grant_subscription
+from bot.services.subscriptions import PLANS, active_subscription, grant_subscription\nfrom bot.services.channels import clear_membership_cache
 from bot.states.payments import SubscriptionPurchase
 from config import get_settings
 from db.models import Payment, User
@@ -25,7 +25,7 @@ def is_admin(user_id: int) -> bool:
 async def subscription_menu(message: Message, session: AsyncSession):
     current = await active_subscription(session, message.from_user.id)
     if current:
-        until = current.tugash.astimezone().strftime("%d.%m.%Y %H:%M")
+        until = current.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M")
         await message.answer(f"✅ Sizda faol obuna bor. Tugash vaqti: <b>{until}</b>\n\n{texts.SUBSCRIPTION_INFO}", reply_markup=subscription_plans())
         return
     await message.answer(texts.SUBSCRIPTION_INFO, reply_markup=subscription_plans())
@@ -90,7 +90,7 @@ async def save_receipt(message: Message, state: FSMContext, session: AsyncSessio
     session.add(payment)
     await session.commit()
     user = message.from_user
-    user_line = f"{user.full_name} (@{user.username})" if user.username else user.full_name
+    user_line = html.quote(f"{user.full_name} (@{user.username})" if user.username else user.full_name)
     caption = texts.PAYMENT_REVIEW.format(
         id=payment.id, user=f"<a href='tg://user?id={user.id}'>{user_line}</a>",
         plan="1 hafta" if plan == "week" else "1 oy", amount=amount,
@@ -121,7 +121,7 @@ async def pending_payments(message: Message, session: AsyncSession):
         return
     for payment in rows:
         user = await session.get(User, payment.user_id)
-        user_label = f"{user.ism} (@{user.username})" if user and user.username else (user.ism if user else str(payment.user_id))
+        user_label = html.quote(f"{user.ism} (@{user.username})" if user and user.username else (user.ism if user else str(payment.user_id)))
         caption = texts.PAYMENT_REVIEW.format(
             id=payment.id, user=user_label,
             plan="1 hafta" if payment.ref_id == 7 else "1 oy",
@@ -153,7 +153,7 @@ async def approve_payment(callback: CallbackQuery, session: AsyncSession):
     payment.hal_qilingan = datetime.now(timezone.utc)
     await session.commit()
     subscription = await active_subscription(session, payment.user_id)
-    until = subscription.tugash.astimezone().strftime("%d.%m.%Y %H:%M") if subscription else "noma'lum"
+    until = subscription.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M") if subscription else "noma'lum"
     try:
         await callback.bot.send_message(payment.user_id, texts.PAYMENT_APPROVED.format(until=until))
     except Exception:
