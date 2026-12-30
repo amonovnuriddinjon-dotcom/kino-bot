@@ -86,3 +86,26 @@ class ChannelRequest(Base):
     holat: Mapped[str] = mapped_column(String(24), nullable=False, default="band", index=True)
     reserved_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class Ad(Base):
+    __tablename__ = "ads"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.telegram_id", ondelete="CASCADE"), nullable=False, index=True)
+    ombor_msg_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    holat: Mapped[str] = mapped_column(String(24), nullable=False, default="kutilmoqda")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class Broadcast(Base):
+    __tablename__ = "broadcasts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    turi: Mapped[str] = mapped_column(String(16), nullable=False)
+    ad_id: Mapped[int | None] = mapped_column(ForeignKey("ads.id", ondelete="CASCADE"), nullable=True, index=True)
+    ombor_msg_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    vaqt: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    holat: Mapped[str] = mapped_column(String(24), nullable=False, default="kutilmoqda", index=True)
+    last_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    yetdi: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    yetmadi: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    boshlandi: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

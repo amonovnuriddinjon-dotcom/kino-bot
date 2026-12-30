@@ -6,9 +6,11 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
-from bot.handlers import channels, movies, payments, start
+from bot.handlers import ads, channels, movies, payments, start
+from bot.services.broadcasts import broadcast_loop
 from bot.services.subscriptions import reminder_loop
 from bot.services.paid_channels import paid_channel_lifecycle_loop
+from bot.middlewares.reset import ResetFlowMiddleware
 from bot.middlewares.user import ThrottleMiddleware, UserMiddleware
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
@@ -37,36 +39,31 @@ async def main():
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
     dp.message.outer_middleware(ThrottleMiddleware())
+    dp.message.outer_middleware(ResetFlowMiddleware())
     dp.update.outer_middleware(UserMiddleware(sessionmaker))
     dp.errors.register(on_error)
     dp.include_router(payments.router)
     dp.include_router(movies.router)
     dp.include_router(channels.router)
+    dp.include_router(ads.router)
     dp.include_router(start.router)
-    reminder_task = None
-    channel_task = None
+    tasks = []
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         log.info("PostgreSQL bilan aloqa muvaffaqiyatli")
         await bot.delete_webhook()
         log.info("Bot ishga tushdi")
-        reminder_task = asyncio.create_task(reminder_loop(bot, sessionmaker))
-        channel_task = asyncio.create_task(paid_channel_lifecycle_loop(bot, sessionmaker))
+        tasks = [
+            asyncio.create_task(reminder_loop(bot, sessionmaker)),
+            asyncio.create_task(paid_channel_lifecycle_loop(bot, sessionmaker)),
+            asyncio.create_task(broadcast_loop(bot, sessionmaker)),
+        ]
         await dp.start_polling(bot)
     finally:
-        if channel_task is not None:
-            channel_task.cancel()
-            try:
-                await channel_task
-            except asyncio.CancelledError:
-                pass
-        if reminder_task is not None:
-            reminder_task.cancel()
-            try:
-                await reminder_task
-            except asyncio.CancelledError:
-                pass
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await bot.session.close()
         await engine.dispose()
 

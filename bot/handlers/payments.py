@@ -8,14 +8,15 @@ from aiogram import html
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bot import texts
+from bot import texts, texts_ads
 from bot.keyboards.payments import admin_contact, payment_review, subscription_plans
+from bot.services.broadcasts import schedule_ad
 from bot.services.subscriptions import PLANS, active_subscription, grant_subscription
 from bot.services.channels import clear_membership_cache, clear_all_membership_cache
 from bot.services.paid_channels import CHANNEL_DAYS
 from bot.states.payments import SubscriptionPurchase
 from config import get_settings
-from db.models import ChannelRequest, Payment, User
+from db.models import Ad, Channel, ChannelRequest, Payment, User
 
 router = Router()
 router.message.filter(F.chat.type == "private")
@@ -76,7 +77,7 @@ async def receive_receipt_document(message: Message, state: FSMContext, session:
     await save_receipt(message, state, session, doc.file_id, "document")
 
 
-@router.message(SubscriptionPurchase.receipt)
+@router.message(SubscriptionPurchase.receipt, lambda message: not (message.text or "").startswith("/"))
 async def receipt_wrong_format(message: Message):
     await message.answer("Chekni rasm yoki PDF formatida yuboring. Bekor qilish: /cancel")
 
@@ -134,6 +135,14 @@ async def pending_payments(message: Message, session: AsyncSession):
                 chat_id=request.chat_id if request else "—",
                 url=html.quote(request.havola if request and request.havola else "Yopiq"),
             )
+        elif payment.turi == "reklama":
+            ad = await session.get(Ad, payment.ref_id)
+            if ad:
+                try:
+                    await message.bot.copy_message(message.chat.id, get_settings().storage_channel_id, ad.ombor_msg_id)
+                except Exception:
+                    await message.answer("⚠️ Reklama namunasini ko'rsatib bo'lmadi.")
+            caption = texts_ads.REVIEW.format(id=payment.id, user=user_label)
         else:
             caption = texts.PAYMENT_REVIEW.format(
                 id=payment.id, user=user_label,
@@ -169,7 +178,6 @@ async def approve_payment(callback: CallbackQuery, session: AsyncSession):
         until = subscription.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M") if subscription else "noma'lum"
         user_message = texts.PAYMENT_APPROVED.format(until=until)
     elif payment.turi == "kanal":
-        from db.models import Channel, ChannelRequest
         request = await session.scalar(select(ChannelRequest).where(
             ChannelRequest.id == payment.ref_id
         ).with_for_update())
@@ -208,6 +216,20 @@ async def approve_payment(callback: CallbackQuery, session: AsyncSession):
         await session.commit()
         clear_all_membership_cache()
         user_message = texts.CHANNEL_APPROVED
+    elif payment.turi == "reklama":
+        ad = await session.scalar(select(Ad).where(Ad.id == payment.ref_id).with_for_update())
+        if ad is None or ad.holat != "kutilmoqda":
+            await callback.answer("Reklama topilmadi yoki ko'rib chiqilgan.", show_alert=True)
+            return
+        first = await schedule_ad(session, ad, now)
+        ad.holat = "faol"
+        payment.holat = "tasdiqlangan"
+        payment.admin_id = callback.from_user.id
+        payment.hal_qilingan = now
+        await session.commit()
+        user_message = texts_ads.APPROVED.format(
+            first=first.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M")
+        )
     else:
         await callback.answer("Noma'lum to'lov turi.", show_alert=True)
         return
@@ -232,13 +254,18 @@ async def reject_payment(callback: CallbackQuery, session: AsyncSession):
     payment.admin_id = callback.from_user.id
     payment.rad_sababi = "Chek tasdiqlanmadi"
     payment.hal_qilingan = datetime.now(timezone.utc)
-    user_message = texts.PAYMENT_REJECTED.format(reason="\nSabab: Chek tasdiqlanmadi.")
+    reason = "\nSabab: Chek tasdiqlanmadi."
+    user_message = texts.PAYMENT_REJECTED.format(reason=reason)
     if payment.turi == "kanal":
-        from db.models import ChannelRequest
         request = await session.get(ChannelRequest, payment.ref_id)
         if request:
             request.holat = "rad"
-        user_message = texts.CHANNEL_REJECTED.format(reason="\nSabab: Chek tasdiqlanmadi.")
+        user_message = texts.CHANNEL_REJECTED.format(reason=reason)
+    elif payment.turi == "reklama":
+        ad = await session.get(Ad, payment.ref_id)
+        if ad:
+            ad.holat = "rad"
+        user_message = texts_ads.REJECTED.format(reason=reason)
     await session.commit()
     settings = get_settings()
     try:
