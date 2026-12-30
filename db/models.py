@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, JSON, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from db.base import Base
 
@@ -109,3 +109,33 @@ class Broadcast(Base):
     yetdi: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     yetmadi: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     boshlandi: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Transcript(Base):
+    __tablename__ = "transcripts"
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.kod", ondelete="CASCADE"), primary_key=True)
+    segments: Mapped[list] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ReelsJob(Base):
+    __tablename__ = "reels_jobs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.kod", ondelete="CASCADE"), nullable=False, index=True)
+    turi: Mapped[str] = mapped_column(String(24), nullable=False)
+    holat: Mapped[str] = mapped_column(String(24), nullable=False, default="pending", index=True)
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    worker_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WorkerSession(Base):
+    __tablename__ = "worker_sessions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_string: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
