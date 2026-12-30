@@ -212,10 +212,9 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
         for index, clip in enumerate(clips, 1):
             output = work / f"reels-{index}.mp4"
             await asyncio.to_thread(render_clip, video, segments, clip, output, code)
-            caption = (
-                f"🎬 <b>{html.quote(title)}</b> — {index}-lavha\n"
-                f"🔢 Kino kodi: <code>{code}</code>\n"
-                f"⏱ {int(clip['oxiri']-clip['boshi'])} soniya"
+            caption = texts.REELS_CLIP_CAPTION.format(
+                title=html.quote(title), index=index, code=code,
+                seconds=int(clip["oxiri"] - clip["boshi"]),
             )
             for admin_id in settings.admins:
                 try:
