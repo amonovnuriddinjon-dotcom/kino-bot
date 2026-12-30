@@ -206,7 +206,7 @@ GROQ_API_KEY
       Tayyor: post tugmasi aynan o'sha kinoni beradi.
 - [x] 4. Obuna, to'lov tasdiqlash, /pending.
       Tayyor: obunachidan faqat post kanali so'raladi.
-- [ ] 5. Majburiy kanal, joy band qilish, /channels.
+- [x] 5. Majburiy kanal, joy band qilish, /channels.
       Tayyor: joylar to'lganda chek so'ralmaydi.
 - [ ] 6. Reklama, yuborish navbati, /ads. Tayyor: vaqtida keladi, takrorlanmaydi.
 - [ ] 7. Yordam, /stats, /sendusers, kunlik zaxira. Tayyor: zaxira fayli adminga keladi.
