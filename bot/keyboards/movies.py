@@ -35,3 +35,9 @@ def delete_keyboard(code: int):
 def next_episode_keyboard(code: int):
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="▶️ Keyingi qism", callback_data=f"movie:next:{code}")]])
+
+
+def cancel_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="❌ Bekor qilish", callback_data="addmovie:cancel")
+    ]])
