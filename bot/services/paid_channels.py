@@ -15,7 +15,7 @@ def has_free_slot(active_channels: int, held_requests: int) -> bool:
 async def slot_status(session: AsyncSession, now: datetime | None = None, *, exclude_request_id: int | None = None) -> tuple[bool, datetime | None, int, int]:
     now = now or datetime.now(timezone.utc)
     active = await session.execute(select(Channel).where(
-        Channel.doimiy.is_(False), Channel.holat == "faol",
+        Channel.doimiy.is_(False), Channel.holat.in_(["faol", "xato"]),
         Channel.tugash.is_not(None), Channel.tugash > now
     ))
     active_rows = active.scalars().all()
