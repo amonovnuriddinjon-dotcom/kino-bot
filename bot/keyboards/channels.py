@@ -29,3 +29,9 @@ def channel_stop(channel_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⏹ To'xtatish", callback_data=f"channels:stop:{channel_id}")]
     ])
+
+ 
+def channel_receipt_cancel() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="channel:cancel")]
+    ])
