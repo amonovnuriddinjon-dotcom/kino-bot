@@ -53,3 +53,42 @@ async def expire_old_reservations(session: AsyncSession, now: datetime | None = 
     if rows:
         await session.commit()
     return len(rows)
+
+ 
+async def paid_channel_lifecycle_loop(bot, sessionmaker) -> None:
+    import asyncio
+    import logging
+    from zoneinfo import ZoneInfo
+    from bot import texts
+    from db.models import Channel
+    log = logging.getLogger(__name__)
+    while True:
+        now = datetime.now(timezone.utc)
+        async with sessionmaker() as session:
+            await expire_old_reservations(session, now)
+            expiring = (await session.execute(select(Channel).where(
+                Channel.doimiy.is_(False), Channel.holat == "faol",
+                Channel.tugash > now, Channel.tugash <= now + timedelta(days=2),
+                Channel.eslatma_yuborilgan.is_(False), Channel.owner_id.is_not(None)
+            ))).scalars().all()
+            for channel in expiring:
+                until = channel.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M")
+                try:
+                    await bot.send_message(channel.owner_id, texts.CHANNEL_REMINDER.format(until=until))
+                    channel.eslatma_yuborilgan = True
+                except Exception:
+                    log.exception("Kanal egasiga eslatma yuborilmadi: channel_id=%s", channel.id)
+            expired = (await session.execute(select(Channel).where(
+                Channel.doimiy.is_(False), Channel.holat == "faol",
+                Channel.tugash.is_not(None), Channel.tugash <= now,
+                Channel.owner_id.is_not(None)
+            ))).scalars().all()
+            for channel in expired:
+                channel.holat = "tugagan"
+                try:
+                    await bot.send_message(channel.owner_id, texts.CHANNEL_EXPIRED)
+                except Exception:
+                    log.exception("Kanal egasiga tugash xabari yuborilmadi: channel_id=%s", channel.id)
+            if expiring or expired:
+                await session.commit()
+        await asyncio.sleep(3600)
