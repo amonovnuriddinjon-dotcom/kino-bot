@@ -222,7 +222,7 @@ async def list_channels(message: Message, session: AsyncSession):
         return
     now = datetime.now(timezone.utc)
     rows = (await session.execute(select(Channel).where(
-        Channel.doimiy.is_(False), Channel.holat == "faol", Channel.tugash > now
+        Channel.doimiy.is_(False), Channel.holat.in_(["faol", "xato"]), Channel.tugash > now
     ).order_by(Channel.tugash, Channel.id))).scalars().all()
     if not rows:
         await message.answer(texts.CHANNELS_EMPTY)
@@ -231,7 +231,7 @@ async def list_channels(message: Message, session: AsyncSession):
     for channel in rows:
         until = channel.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M")
         await message.answer(
-            f"📢 <b>{html.quote(channel.nom)}</b>\nEgasi: <code>{channel.owner_id}</code>\nTugaydi: {until}\n{html.quote(channel.havola)}",
+            f"📢 <b>{html.quote(channel.nom)}</b>\nHolat: {html.quote(channel.holat)}\nEgasi: <code>{channel.owner_id}</code>\nTugaydi: {until}\n{html.quote(channel.havola)}",
             reply_markup=channel_stop(channel.id))
  
 @router.callback_query(F.data.startswith("channels:stop:"))
@@ -241,7 +241,7 @@ async def stop_channel(callback: CallbackQuery, session: AsyncSession):
         return
     channel_id = int(callback.data.rsplit(":", 1)[-1])
     channel = await session.get(Channel, channel_id)
-    if channel is None or channel.holat != "faol" or channel.doimiy:
+    if channel is None or channel.holat not in {"faol", "xato"} or channel.doimiy:
         await callback.answer("Kanal topilmadi yoki allaqachon to'xtatilgan.", show_alert=True)
         return
     channel.holat = "toxtatilgan"
