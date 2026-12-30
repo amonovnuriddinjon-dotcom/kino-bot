@@ -87,3 +87,20 @@ Foydalanuvchi `➕ Majburiy kanal qo'shish` menyusidan kanal/guruh ulashni boshl
 - `/channels` — faol pulli kanallar; har birida `⏹ To'xtatish` tugmasi bor.
 
 Pulli joylar bazada `channels` va `channel_requests` jadvallarida hisoblanadi. Joy band qilish PostgreSQL advisory lock bilan ketma-ket bajariladi. To'xtatilgan yoki muddati tugagan kanal keyin qayta ulanishi mumkin.
+
+
+## 6-bosqich: reklama va ommaviy yuborish
+
+Foydalanuvchi `📣 Reklama` menyusidan reklama buyurtma qiladi:
+- Narx: 30 000 so'm; xizmat muddati: 7 kun.
+- Reklama bitta xabar ko'rinishida bo'ladi: matn, rasm, video, animatsiya yoki fayl (rasm/video izohi bilan ham).
+- Material avval `STORAGE_CHANNEL_ID` ombor kanaliga nusxalanadi, foydalanuvchiga namuna ko'rsatiladi.
+- Foydalanuvchi chekni rasm yoki PDF ko'rinishida yuboradi. Admin `/pending` orqali namuna va chekni ko'rib chiqib tasdiqlaydi yoki rad etadi.
+- Tasdiqlangach, 14 ta yuborish vaqti yaratiladi: Toshkent vaqti bilan har kuni 10:00 va 20:00, 7 kun davomida.
+- Bir vaqtda bir nechta reklama bo'lsa, rejalashtirilgan yuborishlar orasida kamida 20 daqiqa saqlanadi.
+- Ommaviy yuborish bitta navbatda bajariladi. Har bir xabardan keyin oxirgi foydalanuvchi ID va yetdi/yetmadi hisoblari bazaga yoziladi; jarayon qayta ishga tushsa davom etadi.
+- Botni bloklagan foydalanuvchilar `faol=False` qilinadi. Telegram `RetryAfter` javobida ko'rsatilgan muddat kutiladi.
+- `/ads` — faol reklamalar va qolgan yuborishlar. `⏹ To'xtatish` tugmasi qolgan yuborishlarni bekor qiladi.
+- 14 ta yuborish tugagach, reklama egasi va adminlarga yetkazilgan/yetkazilmagan xabarlari bo'yicha hisobot yuboriladi.
+
+Reklama materialini saqlash uchun bot `STORAGE_CHANNEL_ID` kanalida admin bo'lishi kerak. To'lov uchun `CARD_NUMBER` va `CARD_HOLDER` Railway Variables'da sozlangan bo'lishi kerak.
