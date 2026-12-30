@@ -146,25 +146,61 @@ async def approve_payment(callback: CallbackQuery, session: AsyncSession):
     if payment is None or payment.holat != "kutilmoqda":
         await callback.answer("Bu to'lov allaqachon ko'rib chiqilgan.", show_alert=True)
         return
-    if payment.turi != "obuna":
+    now = datetime.now(timezone.utc)
+    if payment.turi == "obuna":
+        plan = "week" if payment.ref_id == 7 else "month"
+        await grant_subscription(session, payment.user_id, plan)
+        payment.holat = "tasdiqlangan"
+        payment.admin_id = callback.from_user.id
+        payment.hal_qilingan = now
+        await session.commit()
+        clear_membership_cache(payment.user_id)
+        subscription = await active_subscription(session, payment.user_id)
+        until = subscription.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M") if subscription else "noma'lum"
+        user_message = texts.PAYMENT_APPROVED.format(until=until)
+    elif payment.turi == "kanal":
+        from datetime import timedelta
+        from db.models import Channel, ChannelRequest
+        from bot.services.channels import clear_all_membership_cache
+        request = await session.scalar(select(ChannelRequest).where(
+            ChannelRequest.id == payment.ref_id
+        ).with_for_update())
+        if request is None or request.holat != "kutilmoqda":
+            await callback.answer("Kanal so'rovi topilmadi yoki ko'rib chiqilgan.", show_alert=True)
+            return
+        duplicate = await session.scalar(select(Channel.id).where(Channel.chat_id == request.chat_id))
+        if duplicate:
+            payment.holat = "rad"
+            payment.rad_sababi = "Kanal avval ulangan"
+            payment.admin_id = callback.from_user.id
+            payment.hal_qilingan = now
+            request.holat = "rad"
+            await session.commit()
+            await callback.answer("Bu kanal avval ulangan. To'lov rad etildi.", show_alert=True)
+            return
+        channel = Channel(
+            chat_id=request.chat_id, nom=request.nom, havola=request.havola,
+            tartib=100 + request.id, doimiy=False, holat="faol",
+            owner_id=payment.user_id, boshlanish=now,
+            tugash=now + timedelta(days=14), eslatma_yuborilgan=False,
+        )
+        session.add(channel)
+        request.holat = "tasdiqlangan"
+        payment.holat = "tasdiqlangan"
+        payment.admin_id = callback.from_user.id
+        payment.hal_qilingan = now
+        await session.commit()
+        clear_all_membership_cache()
+        user_message = texts.CHANNEL_APPROVED
+    else:
         await callback.answer("Noma'lum to'lov turi.", show_alert=True)
         return
-    plan = "week" if payment.ref_id == 7 else "month"
-    await grant_subscription(session, payment.user_id, plan)
-    payment.holat = "tasdiqlangan"
-    payment.admin_id = callback.from_user.id
-    payment.hal_qilingan = datetime.now(timezone.utc)
-    await session.commit()
-    clear_membership_cache(payment.user_id)
-    subscription = await active_subscription(session, payment.user_id)
-    until = subscription.tugash.astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m.%Y %H:%M") if subscription else "noma'lum"
     try:
-        await callback.bot.send_message(payment.user_id, texts.PAYMENT_APPROVED.format(until=until))
+        await callback.bot.send_message(payment.user_id, user_message)
     except Exception:
         pass
     await callback.message.edit_caption(caption=(callback.message.caption or "") + "\n\n✅ TASDIQLANDI")
-    await callback.answer("Obuna faollashtirildi.")
-
+    await callback.answer("To'lov tasdiqlandi.")
 
 @router.callback_query(F.data.startswith("payment:reject:"))
 async def reject_payment(callback: CallbackQuery, session: AsyncSession):
@@ -180,15 +216,21 @@ async def reject_payment(callback: CallbackQuery, session: AsyncSession):
     payment.admin_id = callback.from_user.id
     payment.rad_sababi = "Chek tasdiqlanmadi"
     payment.hal_qilingan = datetime.now(timezone.utc)
+    user_message = texts.PAYMENT_REJECTED.format(reason="\\nSabab: Chek tasdiqlanmadi.")
+    if payment.turi == "kanal":
+        from db.models import ChannelRequest
+        request = await session.get(ChannelRequest, payment.ref_id)
+        if request:
+            request.holat = "rad"
+        user_message = texts.CHANNEL_REJECTED.format(reason="\\nSabab: Chek tasdiqlanmadi.")
     await session.commit()
     settings = get_settings()
     try:
         await callback.bot.send_message(
-            payment.user_id,
-            texts.PAYMENT_REJECTED.format(reason="\nSabab: Chek tasdiqlanmadi."),
+            payment.user_id, user_message,
             reply_markup=admin_contact(settings.admin_username),
         )
     except Exception:
         pass
-    await callback.message.edit_caption(caption=(callback.message.caption or "") + "\n\n❌ RAD ETILDI")
+    await callback.message.edit_caption(caption=(callback.message.caption or "") + "\\n\\n❌ RAD ETILDI")
     await callback.answer("To'lov rad etildi.")
