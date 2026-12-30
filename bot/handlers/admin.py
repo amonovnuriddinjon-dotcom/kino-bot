@@ -10,12 +10,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import texts
-from bot.services.subscriptions import TZ
 from bot.states.admin import UserBroadcast
 from config import get_settings
 from db.models import Ad, Broadcast, Channel, Movie, Payment, Subscription, User
 
 router = Router()
+TZ = ZoneInfo("Asia/Tashkent")
 router.message.filter(F.chat.type == "private")
 
 
