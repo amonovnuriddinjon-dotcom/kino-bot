@@ -3,8 +3,9 @@ from zoneinfo import ZoneInfo
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message\nfrom aiogram import html
-from sqlalchemy import select, update
+from aiogram.types import CallbackQuery, Message
+from aiogram import html
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import texts
