@@ -1,3 +1,4 @@
+import asyncio
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -15,7 +16,8 @@ from bot.services.channels import check_membership
 from bot.services.movies import find_movie, get_next_episode, get_or_create_series, parse_movie_code
 from bot.states.movies import AddMovie, DeleteMovie
 from config import get_settings
-from db.models import ChannelRequest, Movie
+from db.models import ChannelRequest, Movie, ReelsJob
+from reels.download import validate_source_url
 
 router = Router()
 router.message.filter(F.chat.type == "private")
@@ -63,7 +65,7 @@ async def add_movie_start(message: Message, state: FSMContext):
         return
     await state.clear()
     await state.set_state(AddMovie.video)
-    await message.answer(texts.ADD_MOVIE_VIDEO + "\nBekor qilish: /cancel")
+    await message.answer(texts.ADD_MOVIE_VIDEO + "\nVideo fayl yoki huquqingiz bor manbaning havolasini yuboring.\nBekor qilish: /cancel")
 
 
 @router.message(Command("delmovie"))
@@ -110,9 +112,23 @@ async def add_movie_video(message: Message, state: FSMContext):
     await message.answer(texts.ADD_MOVIE_NAME)
 
 
+@router.message(AddMovie.video, F.text)
+async def add_movie_source_link(message: Message, state: FSMContext):
+    try:
+        source_url = await asyncio.to_thread(validate_source_url, message.text)
+    except (ValueError, OSError):
+        await message.answer(
+            "Havola noto'g'ri. Faqat http/https manzil yuboring. "
+            "Faqat foydalanish huquqingiz bor videolarni yuklash mumkin."
+        )
+        return
+    await state.update_data(source_url=source_url)
+    await state.set_state(AddMovie.name)
+    await message.answer(texts.ADD_MOVIE_NAME + "\nHavola orqali yuklanadi; 2 GB gacha.")
+
 @router.message(AddMovie.video)
 async def add_movie_wrong_video(message: Message):
-    await message.answer(texts.ADD_MOVIE_VIDEO)
+    await message.answer(texts.ADD_MOVIE_VIDEO + " Video yoki havola yuboring.")
 
 
 @router.message(AddMovie.name, F.text)
@@ -223,8 +239,8 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
         await callback.answer(texts.ADMIN_ONLY, show_alert=True)
         return
     data = await state.get_data()
-    required = ("nom", "ombor_msg_id", "huquq_holati")
-    if any(data.get(key) is None for key in required):
+    required = ("nom", "huquq_holati")
+    if any(data.get(key) is None for key in required) or not (data.get("ombor_msg_id") or data.get("source_url")):
         await state.clear()
         await callback.answer("Ma'lumotlar topilmadi. /addmovie bilan qayta boshlang.", show_alert=True)
         return
@@ -232,15 +248,28 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
     if data.get("series_name"):
         series = await get_or_create_series(session, data["series_name"])
         series_id = series.id
+    is_link = bool(data.get("source_url"))
     movie = Movie(
-        nom=data["nom"], ombor_msg_id=data["ombor_msg_id"],
+        nom=data["nom"], ombor_msg_id=data.get("ombor_msg_id") or 0,
+        source_url=data.get("source_url"),
         series_id=series_id, qism=data.get("qism"),
-        huquq_holati=data["huquq_holati"], holat="faol",
+        huquq_holati=data["huquq_holati"],
+        holat="tayyorlanmoqda" if is_link else "faol",
     )
     session.add(movie)
     await session.flush()
+    reels_job = ReelsJob(
+        movie_id=movie.kod,
+        turi="yuklash" if is_link else "lavha",
+        holat="pending",
+        payload={
+            "url": data.get("source_url"),
+            "poster_file_id": data.get("poster_file_id"),
+        } if is_link else {"step": "transcribe"},
+    )
+    session.add(reels_job)
     settings = get_settings()
-    if settings.post_channel_id:
+    if settings.post_channel_id and not is_link:
         me = await callback.bot.get_me()
         caption = f"🎬 <b>{movie.nom}</b>\n🔢 Kino kodi: <code>{movie.kod}</code>"
         if movie.qism:
@@ -258,7 +287,11 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
         movie.post_msg_id = post.message_id
     await session.commit()
     await state.clear()
-    await callback.message.answer(texts.MOVIE_SAVED.format(kod=movie.kod))
+    status_note = (
+        "\nHavola orqali yuklash navbatga qo'shildi; tayyor bo'lgach kanalga chiqadi."
+        if is_link else "\n2 ta Reels tayyorlash navbatga qo'shildi."
+    )
+    await callback.message.answer(texts.MOVIE_SAVED.format(kod=movie.kod) + status_note)
     await callback.answer("Kino saqlandi.")
 
 
@@ -268,7 +301,8 @@ async def delete_movie_find(message: Message, state: FSMContext, session: AsyncS
     if code is None:
         await message.answer(texts.BAD_CODE)
         return
-    movie = await find_movie(session, code)
+    from sqlalchemy import select
+    movie = await session.scalar(select(Movie).where(Movie.kod == code, Movie.holat != "ochirilgan"))
     if movie is None:
         await message.answer(texts.MOVIE_NOT_FOUND)
         return
@@ -285,7 +319,8 @@ async def delete_movie_confirm(callback: CallbackQuery, state: FSMContext, sessi
         await callback.answer(texts.ADMIN_ONLY, show_alert=True)
         return
     code = int(callback.data.rsplit(":", 1)[-1])
-    movie = await find_movie(session, code)
+    from sqlalchemy import select
+    movie = await session.scalar(select(Movie).where(Movie.kod == code, Movie.holat != "ochirilgan"))
     if movie is None:
         await state.clear()
         await callback.answer("Kino topilmadi yoki allaqachon o'chirilgan.", show_alert=True)
