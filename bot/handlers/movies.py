@@ -225,9 +225,10 @@ async def show_preview(message: Message, state: FSMContext):
     await state.set_state(AddMovie.preview)
     kind = "Serial" if data.get("series_name") else "Yakka kino"
     episode = f"\nQism: {data['qism']}" if data.get("qism") else ""
+    source_note = "Havola orqali yuklanadi" if data.get("source_url") else "Yuklangan video fayl"
     caption = (
         f"🎬 <b>{data['nom']}</b>\nTuri: {kind}{episode}"
-        f"\nHuquq: {RIGHTS[data['huquq_holati']]}\n\n{texts.ADD_MOVIE_PREVIEW}"
+        f"\nManba: {source_note}\nHuquq: {RIGHTS[data['huquq_holati']]}\n\n{texts.ADD_MOVIE_PREVIEW}"
     )
     if data.get("poster_file_id"):
         await message.answer_photo(
