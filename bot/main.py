@@ -6,7 +6,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
-from bot.handlers import admin, ads, channels, movies, payments, start
+from bot.handlers import admin, ads, channels, movies, payments, reels, start
 from bot.services.broadcasts import broadcast_loop
 from bot.services.backup import daily_backup_loop
 from bot.services.subscriptions import reminder_loop
@@ -48,6 +48,7 @@ async def main():
     dp.include_router(channels.router)
     dp.include_router(ads.router)
     dp.include_router(admin.router)
+    dp.include_router(reels.router)
     dp.include_router(start.router)
     tasks = []
     try:
