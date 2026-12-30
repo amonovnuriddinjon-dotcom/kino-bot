@@ -243,10 +243,11 @@ async def process_job(job_id: int, sessionmaker, client, settings, bot: Bot) -> 
         raise RuntimeError(f"Noma'lum Reels vazifa turi: {kind}")
 
 
-async def _heartbeat(sessionmaker, job_id: int, worker_id: str):
+async def _heartbeat(sessionmaker, job_id: int, worker_id: str, lock_connection):
     while True:
         await asyncio.sleep(120)
         await extend_lease(sessionmaker, job_id, worker_id)
+        await lock_connection.execute(text("SELECT 1"))
 
 
 async def main():
@@ -271,8 +272,9 @@ async def main():
             job_id = await claim_next_job(sessionmaker, worker_id)
             if job_id is None:
                 await asyncio.sleep(5)
+                await lock_connection.execute(text("SELECT 1"))
                 continue
-            heartbeat = asyncio.create_task(_heartbeat(sessionmaker, job_id, worker_id))
+            heartbeat = asyncio.create_task(_heartbeat(sessionmaker, job_id, worker_id, lock_connection))
             try:
                 await process_job(job_id, sessionmaker, client, settings, bot)
             except Exception as exc:
@@ -292,7 +294,9 @@ async def main():
                     )
             finally:
                 heartbeat.cancel()
-                await asyncio.gather(heartbeat, return_exceptions=True)
+                heartbeat_result = await asyncio.gather(heartbeat, return_exceptions=True)
+                if heartbeat_result and isinstance(heartbeat_result[0], Exception):
+                    raise heartbeat_result[0]
     finally:
         if client is not None:
             await client.disconnect()
