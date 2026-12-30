@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 
 from config import get_settings
 from db.models import Ad, Broadcast, User
@@ -37,6 +37,10 @@ def schedule_slots(now: datetime, taken: list[datetime], count: int = AD_SLOTS) 
 
 
 async def schedule_ad(session, ad: Ad, now: datetime) -> datetime:
+    # Parallel admin approvals cannot reserve the same publication times.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"), {"key": 61528419}
+    )
     taken = list((await session.scalars(select(Broadcast.vaqt).where(
         Broadcast.turi == "reklama", Broadcast.holat.in_(ACTIVE)
     ))).all())
