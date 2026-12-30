@@ -196,7 +196,7 @@ async def add_movie_no_poster(callback: CallbackQuery, state: FSMContext):
 async def show_preview(message: Message, state: FSMContext):
     data = await state.get_data()
     await state.set_state(AddMovie.preview)
-    kind = "Serial" if data.get("series_id") else "Yakka kino"
+    kind = "Serial" if data.get("series_name") else "Yakka kino"
     episode = f"\nQism: {data['qism']}" if data.get("qism") else ""
     caption = (
         f"🎬 <b>{data['nom']}</b>\nTuri: {kind}{episode}"
