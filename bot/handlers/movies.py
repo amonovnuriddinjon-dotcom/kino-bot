@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import texts
 from bot.keyboards.movies import (
-    add_movie_series_mode, delete_keyboard, movie_post_keyboard,
+    add_movie_series_mode, cancel_keyboard, delete_keyboard, movie_post_keyboard,
     next_episode_keyboard, poster_keyboard, preview_keyboard, rights_keyboard,
 )
 from bot.keyboards.subscription import required_channels
@@ -65,7 +65,7 @@ async def add_movie_start(message: Message, state: FSMContext):
         return
     await state.clear()
     await state.set_state(AddMovie.video)
-    await message.answer(texts.ADD_MOVIE_VIDEO + "\n" + texts.ADD_MOVIE_SOURCE_PROMPT)
+    await message.answer(texts.ADD_MOVIE_VIDEO + "\n" + texts.ADD_MOVIE_SOURCE_PROMPT, reply_markup=cancel_keyboard())
 
 
 @router.message(Command("delmovie"))
@@ -109,7 +109,7 @@ async def add_movie_video(message: Message, state: FSMContext):
     )
     await state.update_data(ombor_msg_id=copied.message_id)
     await state.set_state(AddMovie.name)
-    await message.answer(texts.ADD_MOVIE_NAME)
+    await message.answer(texts.ADD_MOVIE_NAME, reply_markup=cancel_keyboard())
 
 
 @router.message(AddMovie.video, F.text)
@@ -127,11 +127,11 @@ async def add_movie_source_link(message: Message, state: FSMContext):
         return
     await state.update_data(source_url=source_url)
     await state.set_state(AddMovie.name)
-    await message.answer(texts.ADD_MOVIE_NAME + "\n" + texts.ADD_MOVIE_LINK_ACCEPTED)
+    await message.answer(texts.ADD_MOVIE_NAME + "\n" + texts.ADD_MOVIE_LINK_ACCEPTED, reply_markup=cancel_keyboard())
 
 @router.message(AddMovie.video)
 async def add_movie_wrong_video(message: Message):
-    await message.answer(texts.ADD_MOVIE_VIDEO + " " + texts.ADD_MOVIE_SOURCE_PROMPT)
+    await message.answer(texts.ADD_MOVIE_VIDEO + " " + texts.ADD_MOVIE_SOURCE_PROMPT, reply_markup=cancel_keyboard())
 
 
 @router.message(AddMovie.name, F.text)
