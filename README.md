@@ -69,3 +69,21 @@ Obuna muddati:
 - Reklama xabarlari obunachilarga ham yuborilishi haqidagi ogohlantirish tarif sahifasida ko'rsatiladi.
 
 Railway Variables'da `CARD_NUMBER` va `CARD_HOLDER` ni to'ldiring. Karta raqamini GitHub'ga yoki chatga yubormang.
+
+
+## 5-bosqich: pulli majburiy kanal yoki guruh
+
+Foydalanuvchi `➕ Majburiy kanal qo'shish` menyusidan kanal/guruh ulashni boshlaydi:
+- Narx: 40 000 so'm; amal qilish muddati: 14 kun.
+- Jami 7 ta joy: asosiy post kanali + 6 ta pulli joy.
+- Avval bo'sh joy tekshiriladi. Joylar to'la bo'lsa, eng yaqin faol pulli kanalning tugash sanasi ko'rsatiladi; faqat to'lov tekshiruvlari band qilgan bo'lsa, keyinroq urinib ko'rish so'raladi.
+- Foydalanuvchi botni kanal/guruhga admin qiladi, so'ng @username yoki forward qilingan post yuboradi.
+- Bot o'zining admin huquqini va yuboruvchining kanal/guruh admini ekanini tekshiradi.
+- Yopiq kanal/guruhda botda taklif havolasi yaratish huquqi bo'lishi shart.
+- Tekshiruvdan keyin joy 30 daqiqaga band qilinadi. Chek kelgach, so'rov admin qaroriga qadar joyni band qiladi.
+- 30 daqiqadan keyin chek kelsa, joy qayta tekshiriladi. Joy qolmagan bo'lsa, admin bilan bog'lanish tugmasi ko'rsatiladi.
+- Admin `/pending` yoki chek xabaridagi tugmalar orqali to'lovni tasdiqlaydi/rad etadi.
+- Tasdiqlanganda kanal 14 kun majburiy obunoga qo'shiladi. Tugashiga 2 kun qolganda egasiga eslatma boradi; muddat tugagach avtomatik chiqariladi.
+- `/channels` — faol pulli kanallar; har birida `⏹ To'xtatish` tugmasi bor.
+
+Pulli joylar bazada `channels` va `channel_requests` jadvallarida hisoblanadi. Joy band qilish PostgreSQL advisory lock bilan ketma-ket bajariladi. To'xtatilgan yoki muddati tugagan kanal keyin qayta ulanishi mumkin.

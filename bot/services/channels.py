@@ -1,7 +1,8 @@
 import time
 from aiogram import Bot, html
 from aiogram.exceptions import TelegramAPIError
-from sqlalchemy import select, update
+from datetime import datetime, timezone
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from config import Settings
 from db.models import Channel
@@ -17,7 +18,8 @@ async def required_channels(session: AsyncSession, settings: Settings, *, paid: 
     if paid:
         return items
     result = await session.execute(select(Channel).where(
-        Channel.holat == "faol"
+        Channel.holat == "faol",
+        or_(Channel.doimiy.is_(True), Channel.tugash.is_(None), Channel.tugash > datetime.now(timezone.utc))
     ).order_by(Channel.tartib, Channel.id))
     for channel in result.scalars():
         if not any(existing[0] == channel.chat_id for existing in items):
@@ -60,3 +62,7 @@ async def check_membership(bot: Bot, session: AsyncSession, settings: Settings, 
 
 def clear_membership_cache(user_id: int) -> None:
     _cache.pop(user_id, None)
+
+
+def clear_all_membership_cache() -> None:
+    _cache.clear()

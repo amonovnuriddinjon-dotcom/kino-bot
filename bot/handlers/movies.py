@@ -15,7 +15,7 @@ from bot.services.channels import check_membership
 from bot.services.movies import find_movie, get_next_episode, get_or_create_series, parse_movie_code
 from bot.states.movies import AddMovie, DeleteMovie
 from config import get_settings
-from db.models import Movie
+from db.models import ChannelRequest, Movie
 
 router = Router()
 router.message.filter(F.chat.type == "private")
@@ -77,8 +77,15 @@ async def delete_movie_start(message: Message, state: FSMContext):
 
 
 @router.message(Command("cancel"))
-async def cancel_flow(message: Message, state: FSMContext):
+async def cancel_flow(message: Message, state: FSMContext, session: AsyncSession):
     if await state.get_state():
+        data = await state.get_data()
+        request_id = data.get("channel_request_id")
+        if request_id:
+            request = await session.get(ChannelRequest, request_id)
+            if request and request.holat == "band":
+                request.holat = "bekor"
+                await session.commit()
         await state.clear()
         await message.answer(texts.CANCELLED)
 

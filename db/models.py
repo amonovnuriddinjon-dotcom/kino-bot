@@ -26,6 +26,10 @@ class Channel(Base):
     tartib: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     doimiy: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     holat: Mapped[str] = mapped_column(String(32), default="faol", nullable=False)
+    owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    boshlanish: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tugash: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    eslatma_yuborilgan: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 class Series(Base):
     __tablename__ = "series"
@@ -70,3 +74,15 @@ class Payment(Base):
     rad_sababi: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     hal_qilingan: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ChannelRequest(Base):
+    __tablename__ = "channel_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.telegram_id", ondelete="CASCADE"), nullable=False, index=True)
+    chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    nom: Mapped[str] = mapped_column(String(255), nullable=False)
+    havola: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    holat: Mapped[str] = mapped_column(String(24), nullable=False, default="band", index=True)
+    reserved_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
