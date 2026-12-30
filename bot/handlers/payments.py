@@ -177,23 +177,31 @@ async def approve_payment(callback: CallbackQuery, session: AsyncSession):
         if request is None or request.holat != "kutilmoqda":
             await callback.answer("Kanal so'rovi topilmadi yoki ko'rib chiqilgan.", show_alert=True)
             return
-        duplicate = await session.scalar(select(Channel.id).where(Channel.chat_id == request.chat_id))
-        if duplicate:
+        channel = await session.scalar(select(Channel).where(
+            Channel.chat_id == request.chat_id
+        ).with_for_update())
+        if channel and channel.holat in {"faol", "xato"}:
             payment.holat = "rad"
-            payment.rad_sababi = "Kanal avval ulangan"
+            payment.rad_sababi = "Kanal allaqachon faol"
             payment.admin_id = callback.from_user.id
             payment.hal_qilingan = now
             request.holat = "rad"
             await session.commit()
-            await callback.answer("Bu kanal avval ulangan. To'lov rad etildi.", show_alert=True)
+            await callback.answer("Bu kanal allaqachon faol. To'lov rad etildi.", show_alert=True)
             return
-        channel = Channel(
-            chat_id=request.chat_id, nom=request.nom, havola=request.havola,
-            tartib=100 + request.id, doimiy=False, holat="faol",
-            owner_id=payment.user_id, boshlanish=now,
-            tugash=now + timedelta(days=14), eslatma_yuborilgan=False,
-        )
-        session.add(channel)
+        if channel is None:
+            channel = Channel(chat_id=request.chat_id, nom=request.nom, havola=request.havola,
+                tartib=100 + request.id, doimiy=False)
+            session.add(channel)
+        channel.nom = request.nom
+        channel.havola = request.havola
+        channel.tartib = 100 + request.id
+        channel.doimiy = False
+        channel.holat = "faol"
+        channel.owner_id = payment.user_id
+        channel.boshlanish = now
+        channel.tugash = now + timedelta(days=14)
+        channel.eslatma_yuborilgan = False
         request.holat = "tasdiqlangan"
         payment.holat = "tasdiqlangan"
         payment.admin_id = callback.from_user.id
