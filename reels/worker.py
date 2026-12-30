@@ -14,6 +14,7 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession
 from sqlalchemy import text
 
+from bot import texts
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
 from db.models import Movie, ReelsJob, Transcript, WorkerSession
@@ -53,7 +54,7 @@ async def telethon_client(sessionmaker, settings) -> TelegramClient:
 
 
 def _preview_text(segments: list[dict]) -> str:
-    lines = ["📝 <b>5 daqiqalik o'zbekcha subtitr namunasi</b>", "Tarjima sifatini tekshiring:"]
+    lines = [texts.REELS_TRANSLATION_PREVIEW_TITLE, texts.REELS_TRANSLATION_PREVIEW_HINT]
     current_length = sum(len(line) for line in lines)
     for item in segments:
         if float(item["start"]) > 300:
@@ -143,7 +144,7 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
         job.worker_id = None
         job.locked_until = None
         await session.commit()
-    await _notify_admins(bot, settings.admins, f"✅ <b>{html.quote(title)}</b> (kod: {code}) yuklandi. Endi Reels tayyorlanadi.")
+    await _notify_admins(bot, settings.admins, texts.REELS_JOB_DOWNLOADED.format(title=html.quote(title), code=code))
 
 
 async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
@@ -228,7 +229,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
             job.worker_id = None
             job.locked_until = None
             await session.commit()
-        await _notify_admins(bot, settings.admins, f"✅ <b>{html.quote(title)}</b> uchun 2 ta Reels tayyor. Kino kodi: {code}")
+        await _notify_admins(bot, settings.admins, texts.REELS_JOB_COMPLETED.format(title=html.quote(title), code=code))
 
 
 async def process_job(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
@@ -253,7 +254,7 @@ async def _heartbeat(sessionmaker, job_id: int, worker_id: str, lock_connection)
 async def main():
     settings = get_settings()
     if not settings.api_id or not settings.api_hash:
-        raise RuntimeError("VPS Variables ichida API_ID va API_HASH kiriting.")
+        raise RuntimeError(texts.REELS_WORKER_CONFIG_ERROR)
     engine = create_engine(settings.db_url)
     sessionmaker = make_sessionmaker(settings.db_url, engine=engine)
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
@@ -264,7 +265,7 @@ async def main():
         lock_connection = await engine.connect()
         lock_acquired = bool(await lock_connection.scalar(text("SELECT pg_try_advisory_lock(82910408)")))
         if not lock_acquired:
-            raise RuntimeError("Boshqa Reels worker allaqachon ishlayapti. Ikkinchi worker ishga tushirilmadi.")
+            raise RuntimeError(texts.REELS_WORKER_BUSY)
         client = await telethon_client(sessionmaker, settings)
         worker_id = socket.gethostname()
         log.info("Reels worker ishga tushdi: %s", worker_id)
@@ -290,7 +291,7 @@ async def main():
                             await session.commit()
                     await _notify_admins(
                         bot, settings.admins,
-                        f"❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajarilmadi.\\n{html.quote(str(exc)[:700])}",
+                        texts.REELS_JOB_FAILED.format(job_id=job_id, error=html.quote(str(exc)[:700])),
                     )
             finally:
                 heartbeat.cancel()
