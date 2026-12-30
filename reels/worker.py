@@ -150,17 +150,37 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
         job = await session.get(ReelsJob, job_id)
         movie = await session.get(Movie, job.movie_id)
         payload = dict(job.payload or {})
+        step = payload.get("step", "transcribe")
         code, title, message_id = movie.kod, movie.nom, movie.ombor_msg_id
         transcript = await session.get(Transcript, movie.kod)
-        if payload.get("step") == "render" and transcript:
-            segments = transcript.segments
-        else:
-            segments = None
+        segments = transcript.segments if step == "render" and transcript else None
     with tempfile.TemporaryDirectory(prefix="kino-reels-") as temp:
         work = Path(temp)
         video = await _download_from_storage(client, settings.storage_channel_id, message_id, work / "source.mp4")
-        if segments is None:
-            segments = await transcribe_to_uzbek(video, work, settings.groq_api_key, settings.deepseek_api_key, settings.deepseek_model)
+        if step in {"transcribe", "awaiting_transcript_approval"}:
+            sample = await transcribe_to_uzbek(
+                video, work, settings.groq_api_key, settings.deepseek_api_key,
+                settings.deepseek_model, max_seconds=300,
+            )
+            async with sessionmaker() as session:
+                transcript = await session.get(Transcript, code)
+                if transcript is None:
+                    session.add(Transcript(movie_id=code, segments=sample))
+                else:
+                    transcript.segments = sample
+                job = await session.get(ReelsJob, job_id)
+                job.holat = "waiting_approval"
+                job.payload = {"step": "awaiting_transcript_approval"}
+                job.worker_id = None
+                job.locked_until = None
+                await session.commit()
+            await _notify_admins(bot, settings.admins, _preview_text(sample), _approval_keyboard(job_id))
+            return
+        if step == "full_transcribe":
+            segments = await transcribe_to_uzbek(
+                video, work, settings.groq_api_key, settings.deepseek_api_key,
+                settings.deepseek_model,
+            )
             async with sessionmaker() as session:
                 transcript = await session.get(Transcript, code)
                 if transcript is None:
@@ -168,20 +188,22 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
                 else:
                     transcript.segments = segments
                 job = await session.get(ReelsJob, job_id)
-                job.holat = "waiting_approval"
-                job.payload = {"step": "awaiting_transcript_approval"}
+                job.holat = "pending"
+                job.payload = {"step": "render"}
                 job.worker_id = None
                 job.locked_until = None
                 await session.commit()
-            await _notify_admins(bot, settings.admins, _preview_text(segments), _approval_keyboard(job_id))
             return
+        if segments is None:
+            raise RuntimeError("Reels transkripti topilmadi. /reels orqali vazifani tekshiring.")
         scenes, audio_points = await asyncio.gather(
             asyncio.to_thread(detect_scene_boundaries, video),
             asyncio.to_thread(detect_audio_activity, video),
         )
         duration = await asyncio.to_thread(probe_duration, video)
         clips = await asyncio.to_thread(
-            choose_clips, segments, scenes, audio_points, duration, settings.deepseek_api_key, settings.deepseek_model
+            choose_clips, segments, scenes, audio_points, duration,
+            settings.deepseek_api_key, settings.deepseek_model,
         )
         for index, clip in enumerate(clips, 1):
             output = work / f"reels-{index}.mp4"
