@@ -2,7 +2,7 @@
 from datetime import timezone
 from zoneinfo import ZoneInfo
 
-from aiogram import F, Router
+from aiogram import F, Router, html
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy import select
@@ -51,11 +51,11 @@ async def reels_status(message: Message, session: AsyncSession):
             created = created.replace(tzinfo=timezone.utc)
         stamp = created.astimezone(TZ).strftime("%d.%m %H:%M") if created else "—"
         lines.append(
-            f"\n<b>#{job.id}</b> — {movie.nom} (kod: <code>{movie.kod}</code>)"
+            f"\n<b>#{job.id}</b> — {html.quote(movie.nom)} (kod: <code>{movie.kod}</code>)"
             f"\n{KINDS.get(job.turi, job.turi)} · {STATUS.get(job.holat, job.holat)} · {stamp}"
         )
         if job.error_message and job.holat == "failed":
-            lines.append(f"\nXato: {job.error_message[:180]}")
+            lines.append(f"\nXato: {html.quote(job.error_message[:180])}")
     await message.answer("\n".join(lines))
 
 
