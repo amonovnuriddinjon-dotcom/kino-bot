@@ -74,6 +74,7 @@ async def approve_transcript(callback: CallbackQuery, session: AsyncSession):
         await callback.answer("Bu vazifa tasdiq kutmayapti.", show_alert=True)
         return
     job.holat = "pending"
+    job.attempts = 0
     job.payload = {"step": "full_transcribe"}
     job.error_message = None
     await session.commit()
