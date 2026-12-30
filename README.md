@@ -84,4 +84,4 @@ python -m reels.worker
 
 Docker ishlatilsa, shu repodagi Dockerfile FFmpeg va PostgreSQL client'ni o'rnatadi; container start command sifatida `python -m reels.worker` belgilanadi. Bot Railway'da migratsiyani bajarganidan keyin Worker'ni ishga tushiring.
 
-Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions` jadvalida saqlaydi. Bu jadval va PostgreSQL ulanish ma'lumotlari maxfiy hisoblanadi. `/reels` oxirgi 10 ta vazifa holatini ko'rsatadi; tarjima namunasi admin tasdig'ini kutadi.
+Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions` jadvalida bot tokenidan hosil qilingan kalit bilan shifrlab saqlaydi. Shu sababli bazadagi zaxira nusxasida sessiya ochiq ko'rinishda bo'lmaydi. PostgreSQL ulanish ma'lumotlari ham maxfiy hisoblanadi. `/reels` oxirgi 10 ta vazifa holatini ko'rsatadi; tarjima namunasi admin tasdig'ini kutadi.
