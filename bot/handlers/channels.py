@@ -23,7 +23,7 @@ def is_admin(user_id: int) -> bool:
     return user_id in get_settings().admins
 
 def channel_reference(message: Message) -> tuple[str | None, int | None]:
-    if message.forward_origin and getattr(message.forward_origin, "type", None) == "channel":
+    if message.forward_origin and getattr(message.forward_origin, "type", None) in {"channel", "chat"}:
         chat = message.forward_origin.chat
         return None, chat.id
     raw = (message.text or "").strip()
