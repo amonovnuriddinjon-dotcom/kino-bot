@@ -65,7 +65,7 @@ Obuna muddati:
 - Yangi obuna hozirgi vaqtdan boshlanadi.
 - Faol obuna ustiga yana obuna olinsa, yangi muddat eski tugash vaqtiga qo'shiladi.
 - Muddati o'tgan obuna qayta sotib olinsa, yangi muddat hozirgi vaqtdan boshlanadi.
-- Pulli obunachidan faqat asosiy post kanaliga a'zolik so'raladi; boshqa majburiy kanallar talab qilinmaydi.
+- Tugashiga 24 soatdan kam qolganda foydalanuvchiga bir marta eslatma yuboriladi.\n- Pulli obunachidan faqat asosiy post kanaliga a'zolik so'raladi; boshqa majburiy kanallar talab qilinmaydi.
 - Reklama xabarlari obunachilarga ham yuborilishi haqidagi ogohlantirish tarif sahifasida ko'rsatiladi.
 
 Railway Variables'da `CARD_NUMBER` va `CARD_HOLDER` ni to'ldiring. Karta raqamini GitHub'ga yoki chatga yubormang.
