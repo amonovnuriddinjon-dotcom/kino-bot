@@ -156,7 +156,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
         work = Path(temp)
         video = await _download_from_storage(client, settings.storage_channel_id, message_id, work / "source.mp4")
         if segments is None:
-            segments = await transcribe_to_uzbek(video, work, settings.groq_api_key, settings.deepseek_api_key)
+            segments = await transcribe_to_uzbek(video, work, settings.groq_api_key, settings.deepseek_api_key, settings.deepseek_model)
             async with sessionmaker() as session:
                 transcript = await session.get(Transcript, code)
                 if transcript is None:
