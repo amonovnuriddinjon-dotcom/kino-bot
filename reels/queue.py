@@ -1,6 +1,6 @@
 """PostgreSQL asosidagi xavfsiz Reels navbati."""
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 
 from db.models import ReelsJob
 
@@ -11,13 +11,29 @@ LEASE_MINUTES = 10
 async def claim_next_job(sessionmaker, worker_id: str) -> int | None:
     now = datetime.now(timezone.utc)
     async with sessionmaker() as session:
+        # Uchinchi urinishda worker qulab tushgan bo'lsa, muddati tugagach xato deb belgilanadi.
+        await session.execute(
+            update(ReelsJob)
+            .where(
+                ReelsJob.holat == "processing",
+                ReelsJob.locked_until < now,
+                ReelsJob.attempts >= 3,
+            )
+            .values(
+                holat="failed",
+                worker_id=None,
+                locked_until=None,
+                error_message="Worker uchinchi urinishda to'xtab qoldi; vazifa avtomatik xato deb belgilandi.",
+            )
+        )
         query = (
             select(ReelsJob)
             .where(
+                ReelsJob.attempts < 3,
                 or_(
                     ReelsJob.holat == "pending",
-                    (ReelsJob.holat == "processing") & (ReelsJob.locked_until < now),
-                )
+                    and_(ReelsJob.holat == "processing", ReelsJob.locked_until < now),
+                ),
             )
             .order_by(ReelsJob.created_at, ReelsJob.id)
             .with_for_update(skip_locked=True)
@@ -25,11 +41,13 @@ async def claim_next_job(sessionmaker, worker_id: str) -> int | None:
         )
         job = await session.scalar(query)
         if job is None:
+            await session.commit()
             return None
         job.holat = "processing"
         job.worker_id = worker_id
         job.locked_until = now + timedelta(minutes=LEASE_MINUTES)
         job.started_at = job.started_at or now
+        job.attempts += 1
         await session.commit()
         return job.id
 
@@ -49,7 +67,6 @@ async def fail_or_retry(sessionmaker, job_id: int, error: str) -> bool:
         job = await session.get(ReelsJob, job_id)
         if job is None:
             return True
-        job.attempts += 1
         job.error_message = error[:2000]
         job.worker_id = None
         job.locked_until = None
