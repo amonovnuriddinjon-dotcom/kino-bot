@@ -98,13 +98,18 @@ async def add_movie_wrong_name(message: Message):
 
 
 @router.callback_query(F.data == "subscription:check")
-async def check_subscription_callback(callback: CallbackQuery, session):
+async def check_subscription_callback(callback: CallbackQuery, session, state: FSMContext):
     settings = get_settings()
     ok, missing = await check_membership(
         callback.bot, session, settings, callback.from_user.id, force=True
     )
     if ok:
         await callback.message.edit_text(texts.SUBSCRIPTION_OK)
+        data = await state.get_data()
+        pending_code = data.get("pending_movie_code")
+        if pending_code is not None:
+            await state.update_data(pending_movie_code=None)
+            await deliver_movie(callback.message, int(pending_code), session)
         await callback.answer()
     else:
         await callback.answer(texts.CHECK_AGAIN, show_alert=True)
