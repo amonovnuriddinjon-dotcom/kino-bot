@@ -55,7 +55,6 @@ def render_clip(video: Path, segments: list[dict], clip: dict, output: Path, mov
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output),
     ]
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    subtitles.unlink(missing_ok=True)
     if output.stat().st_size > 49 * 1024 * 1024:
         smaller = output.with_name(output.stem + "-small.mp4")
         command[command.index("-crf") + 1] = "32"
@@ -63,4 +62,5 @@ def render_clip(video: Path, segments: list[dict], clip: dict, output: Path, mov
         subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         output.unlink(missing_ok=True)
         smaller.replace(output)
+    subtitles.unlink(missing_ok=True)
     return output
