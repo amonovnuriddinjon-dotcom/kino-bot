@@ -65,7 +65,7 @@ async def add_movie_start(message: Message, state: FSMContext):
         return
     await state.clear()
     await state.set_state(AddMovie.video)
-    await message.answer(texts.ADD_MOVIE_VIDEO + "\nVideo fayl yoki huquqingiz bor manbaning havolasini yuboring.\nBekor qilish: /cancel")
+    await message.answer(texts.ADD_MOVIE_VIDEO + "\n" + texts.ADD_MOVIE_SOURCE_PROMPT)
 
 
 @router.message(Command("delmovie"))
@@ -122,17 +122,16 @@ async def add_movie_source_link(message: Message, state: FSMContext):
         source_url = await asyncio.to_thread(validate_source_url, message.text)
     except (ValueError, OSError):
         await message.answer(
-            "Havola noto'g'ri. Faqat http/https manzil yuboring. "
-            "Faqat foydalanish huquqingiz bor videolarni yuklash mumkin."
+            texts.ADD_MOVIE_LINK_INVALID
         )
         return
     await state.update_data(source_url=source_url)
     await state.set_state(AddMovie.name)
-    await message.answer(texts.ADD_MOVIE_NAME + "\nHavola orqali yuklanadi; 2 GB gacha.")
+    await message.answer(texts.ADD_MOVIE_NAME + "\n" + texts.ADD_MOVIE_LINK_ACCEPTED)
 
 @router.message(AddMovie.video)
 async def add_movie_wrong_video(message: Message):
-    await message.answer(texts.ADD_MOVIE_VIDEO + " Video yoki havola yuboring.")
+    await message.answer(texts.ADD_MOVIE_VIDEO + " " + texts.ADD_MOVIE_SOURCE_PROMPT)
 
 
 @router.message(AddMovie.name, F.text)
@@ -153,7 +152,7 @@ async def add_movie_single(callback: CallbackQuery, state: FSMContext):
         return
     await state.update_data(series_id=None, qism=None)
     await state.set_state(AddMovie.rights)
-    await callback.message.answer("Kino huquq holatini tanlang. Faqat foydalanish huquqingiz bor kontentni qo'shing:", reply_markup=rights_keyboard())
+    await callback.message.answer(texts.ADD_MOVIE_RIGHTS_PROMPT, reply_markup=rights_keyboard())
     await callback.answer()
 
 
@@ -225,7 +224,7 @@ async def show_preview(message: Message, state: FSMContext):
     await state.set_state(AddMovie.preview)
     kind = "Serial" if data.get("series_name") else "Yakka kino"
     episode = f"\nQism: {data['qism']}" if data.get("qism") else ""
-    source_note = "Havola orqali yuklanadi" if data.get("source_url") else "Yuklangan video fayl"
+    source_note = texts.ADD_MOVIE_SOURCE_LINK if data.get("source_url") else texts.ADD_MOVIE_SOURCE_FILE
     caption = (
         f"🎬 <b>{data['nom']}</b>\nTuri: {kind}{episode}"
         f"\nManba: {source_note}\nHuquq: {RIGHTS[data['huquq_holati']]}\n\n{texts.ADD_MOVIE_PREVIEW}"
@@ -293,8 +292,8 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
     await session.commit()
     await state.clear()
     status_note = (
-        "\nHavola orqali yuklash navbatga qo'shildi; tayyor bo'lgach kanalga chiqadi."
-        if is_link else "\n2 ta Reels tayyorlash navbatga qo'shildi."
+        "\n" + texts.ADD_MOVIE_LINK_QUEUED
+        if is_link else "\n" + texts.ADD_MOVIE_REELS_QUEUED
     )
     await callback.message.answer(texts.MOVIE_SAVED.format(kod=movie.kod) + status_note)
     await callback.answer("Kino saqlandi.")
