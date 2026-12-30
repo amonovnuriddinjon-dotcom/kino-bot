@@ -17,6 +17,7 @@ from sqlalchemy import select
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
 from db.models import Movie, ReelsJob, Transcript, WorkerSession
+from bot.keyboards.movies import movie_post_keyboard
 from reels.download import download_authorized_video
 from reels.detect import detect_audio_activity, detect_scene_boundaries, probe_duration
 from reels.queue import claim_next_job, extend_lease, fail_or_retry
@@ -91,20 +92,46 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
     async with sessionmaker() as session:
         job = await session.get(ReelsJob, job_id)
         movie = await session.get(Movie, job.movie_id)
-        url = (job.payload or {}).get("url") or movie.source_url
+        payload = dict(job.payload or {})
+        url = payload.get("url") or movie.source_url
         code, title = movie.kod, movie.nom
-    with tempfile.TemporaryDirectory(prefix="kino-download-") as temp:
-        video = await asyncio.to_thread(download_authorized_video, url, temp)
-        sent = await client.send_file(
-            settings.storage_channel_id, str(video),
-            caption=f"Kino kodi: {code} — {title}",
-            supports_streaming=True,
-        )
+        existing_message_id = movie.ombor_msg_id or 0
+        poster_file_id = payload.get("poster_file_id")
+    if existing_message_id:
+        stored_message_id = existing_message_id
+    else:
+        with tempfile.TemporaryDirectory(prefix="kino-download-") as temp:
+            video = await asyncio.to_thread(download_authorized_video, url, temp)
+            sent = await client.send_file(
+                settings.storage_channel_id, str(video),
+                caption=f"Kino kodi: {code} — {title}",
+                supports_streaming=True,
+            )
+            stored_message_id = sent.id
     async with sessionmaker() as session:
         movie = await session.get(Movie, job.movie_id)
-        job = await session.get(ReelsJob, job_id)
-        movie.ombor_msg_id = sent.id
+        movie.ombor_msg_id = stored_message_id
         movie.source_url = None
+        movie.holat = "faol"
+        await session.commit()
+    if settings.post_channel_id:
+        async with sessionmaker() as session:
+            movie = await session.get(Movie, job.movie_id)
+            post_id = movie.post_msg_id
+        if not post_id:
+            me = await bot.get_me()
+            caption = f"🎬 <b>{title}</b>\\n🔢 Kino kodi: <code>{code}</code>"
+            keyboard = movie_post_keyboard(me.username, code)
+            if poster_file_id:
+                post = await bot.send_photo(settings.post_channel_id, poster_file_id, caption=caption, reply_markup=keyboard)
+            else:
+                post = await bot.send_message(settings.post_channel_id, caption, reply_markup=keyboard)
+            async with sessionmaker() as session:
+                movie = await session.get(Movie, job.movie_id)
+                movie.post_msg_id = post.message_id
+                await session.commit()
+    async with sessionmaker() as session:
+        job = await session.get(ReelsJob, job_id)
         job.turi = "lavha"
         job.payload = {"step": "transcribe"}
         job.holat = "pending"
