@@ -2,7 +2,7 @@ from db.base import Base
 from db import models  # noqa: F401
 
 def test_phase_four_tables_are_registered():
-    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments"}
+    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests"}
 
 def test_payment_fields_and_foreign_key():
     payments = Base.metadata.tables["payments"]
@@ -16,3 +16,12 @@ def test_subscription_fields_and_foreign_key():
     assert {"user_id", "turi", "boshlanish", "tugash", "eslatma_yuborilgan"} <= set(subscriptions.c.keys())
     fk = next(iter(subscriptions.c.user_id.foreign_keys))
     assert fk.target_fullname == "users.telegram_id"
+
+def test_paid_channel_model_fields():
+    channels = Base.metadata.tables["channels"]
+    assert {"owner_id", "boshlanish", "tugash", "eslatma_yuborilgan"} <= set(channels.c.keys())
+    requests = Base.metadata.tables["channel_requests"]
+    assert {"user_id", "chat_id", "nom", "havola", "holat", "reserved_until", "created_at"} <= set(requests.c.keys())
+    fk = next(iter(requests.c.user_id.foreign_keys))
+    assert fk.target_fullname == "users.telegram_id"
+    assert fk.ondelete == "CASCADE"
