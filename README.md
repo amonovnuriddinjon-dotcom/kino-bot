@@ -1,28 +1,48 @@
 # Kino bot
 
-Telegram kino boti. Interfeys o'zbek tilida.
+Telegram kino boti. Foydalanuvchi interfeysi o'zbek tilida.
 
 ## Railway sozlamalari
 
-Railway Variables ichida quyidagilarni kiriting:
+Railway Variables ichida quyidagilar bo'lishi kerak:
 
 - `BOT_TOKEN` — BotFather tokeni
 - `ADMIN_IDS` — admin Telegram ID, bir nechta bo'lsa vergul bilan
 - `ADMIN_USERNAME` — admin username
 - `DATABASE_URL` — Railway PostgreSQL reference
-- `POST_CHANNEL_ID` — asosiy post kanali ID'si (masalan, -100...)
-- `STORAGE_CHANNEL_ID` — yopiq ombor kanali ID'si (masalan, -100...)
+- `POST_CHANNEL_ID` — asosiy post kanali ID'si
+- `STORAGE_CHANNEL_ID` — yopiq ombor kanali ID'si
 
-Bot ishga tushishidan oldin PostgreSQL migratsiyalari Dockerfile orqali bajariladi.
+Botni ikkala kanalga ham admin qiling. Post kanalida xabar yuborish, ombor kanalida xabar nusxalash huquqi bo'lishi kerak.
 
-## 2-bosqich: kanal tekshiruvi va kino yuborish
+Dockerfile ishga tushishda `alembic upgrade head` bajaradi.
 
-1. Botni post kanali va ombor kanaliga admin qiling.
-2. Botga `/addmovie` yuboring, video yoki video faylni yuboring, keyin kino nomini yuboring.
-3. Bot qaytargan kodni saqlang.
-4. Foydalanuvchi botga kod yuboradi. Obuna shartlari bajarilsa, kino ombor kanaldan nusxalanadi.
-5. Majburiy qo'shimcha kanallar `channels` jadvalidan tekshiriladi; boshqaruv interfeysi keyingi bosqichda qo'shiladi.
+## Admin buyruqlari
+
+### /addmovie
+
+1. Video yoki video fayl yuboring.
+2. Kino nomini yuboring.
+3. Yakka kino yoki serial ekanini tanlang.
+4. Serial bo'lsa, serial nomi va qism raqamini kiriting.
+5. Huquq holatini tanlang: Public domain, litsenziya yoki o'z kontentim.
+6. Post rasmi yuboring yoki o'tkazib yuboring.
+7. Namuna ma'lumotni tekshirib, tasdiqlang.
+
+Tasdiqlangach, video ombor kanalida saqlanadi, bazaga noyob kino kodi yoziladi va post kanaliga kino posti chiqariladi. Postdagi tugma botga aynan shu kod bilan olib kiradi.
+
+### /delmovie
+
+Kino kodini yuboring va o'chirishni tasdiqlang. Kino bazada `ochirilgan` holatiga o'tadi. Post kanaldagi xabar o'chiriladi. Ombordagi video arxivda qoladi.
+
+### Serial
+
+Serial qismlari alohida kino kodiga ega. Keyingi qism mavjud bo'lsa, kino yuborilgandan so'ng `▶️ Keyingi qism` tugmasi ko'rsatiladi.
+
+### Bekor qilish
+
+Adminning ko'p bosqichli jarayonida `/cancel` yuborib bekor qilish mumkin.
 
 ## Zaxira va tiklash
 
-PostgreSQL zaxira nusxasi Railway backup imkoniyatlari orqali boshqariladi. Kunlik Telegram zaxira yuborish keyingi bosqichda qo'shiladi.
+Kunlik Telegram zaxira yuborish keyingi bosqichda qo'shiladi. PostgreSQL uchun Railway backup funksiyasidan foydalaning.
