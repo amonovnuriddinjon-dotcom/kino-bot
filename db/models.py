@@ -1,10 +1,7 @@
 from datetime import datetime
-
-from sqlalchemy import BigInteger, Boolean, DateTime, Integer, String, func
-from sqlalchemy.orm import Mapped, mapped_column
-
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from db.base import Base
-
 
 class User(Base):
     __tablename__ = "users"
@@ -15,12 +12,10 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(String(255))
-
 
 class Channel(Base):
     __tablename__ = "channels"
@@ -32,12 +27,22 @@ class Channel(Base):
     doimiy: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     holat: Mapped[str] = mapped_column(String(32), default="faol", nullable=False)
 
+class Series(Base):
+    __tablename__ = "series"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    nom: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    movies: Mapped[list["Movie"]] = relationship(back_populates="series")
 
 class Movie(Base):
     __tablename__ = "movies"
     kod: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     nom: Mapped[str] = mapped_column(String(255), nullable=False)
     ombor_msg_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    post_msg_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    series_id: Mapped[int | None] = mapped_column(ForeignKey("series.id", ondelete="SET NULL"), nullable=True)
+    qism: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    huquq_holati: Mapped[str] = mapped_column(String(32), nullable=False, default="own_content")
     holat: Mapped[str] = mapped_column(String(32), default="faol", nullable=False)
     sorov_soni: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    series: Mapped[Series | None] = relationship(back_populates="movies")
