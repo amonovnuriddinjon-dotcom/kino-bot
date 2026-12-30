@@ -9,7 +9,7 @@ from pathlib import Path
 from aiogram import Bot, html
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 from sqlalchemy import text
@@ -218,7 +218,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
             )
             for admin_id in settings.admins:
                 try:
-                    await bot.send_video(admin_id, output, caption=caption, supports_streaming=True)
+                    await bot.send_video(admin_id, FSInputFile(str(output)), caption=caption, supports_streaming=True)
                 except Exception:
                     log.exception("Tayyor Reels adminga yuborilmadi: %s", admin_id)
         async with sessionmaker() as session:
