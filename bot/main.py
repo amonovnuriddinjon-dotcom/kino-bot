@@ -8,7 +8,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
 
-from bot.handlers import start
+from bot.handlers import movies, start
 from bot.middlewares.user import ThrottleMiddleware, UserMiddleware
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
@@ -32,28 +32,22 @@ async def on_error(event: ErrorEvent, bot: Bot):
 
 
 async def main():
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = get_settings()
     engine = create_engine(settings.db_url)
     sessionmaker = make_sessionmaker(settings.db_url, engine=engine)
-    bot = Bot(
-        settings.bot_token,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
+    bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
     dp.message.outer_middleware(ThrottleMiddleware())
     dp.update.outer_middleware(UserMiddleware(sessionmaker))
     dp.errors.register(on_error)
+    dp.include_router(movies.router)
     dp.include_router(start.router)
 
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         log.info("PostgreSQL bilan aloqa muvaffaqiyatli")
-
         await bot.delete_webhook()
         log.info("Bot ishga tushdi")
         await dp.start_polling(bot)
