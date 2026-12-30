@@ -6,7 +6,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from aiogram import Bot
+from aiogram import Bot, html
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -58,7 +58,7 @@ def _preview_text(segments: list[dict]) -> str:
         if float(item["start"]) > 300:
             break
         stamp = int(item["start"])
-        lines.append(f"<code>{stamp//60:02}:{stamp%60:02}</code> {item['text']}")
+        lines.append(f"<code>{stamp//60:02}:{stamp%60:02}</code> {html.quote(str(item['text'])[:180])}")
     result = "\n".join(lines)
     return result[:3600] + ("\n…" if len(result) > 3600 else "")
 
@@ -120,7 +120,7 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
             post_id = movie.post_msg_id
         if not post_id:
             me = await bot.get_me()
-            caption = f"🎬 <b>{title}</b>\\n🔢 Kino kodi: <code>{code}</code>"
+            caption = f"🎬 <b>{html.quote(title)}</b>\\n🔢 Kino kodi: <code>{code}</code>"
             keyboard = movie_post_keyboard(me.username, code)
             if poster_file_id:
                 post = await bot.send_photo(settings.post_channel_id, poster_file_id, caption=caption, reply_markup=keyboard)
@@ -138,7 +138,7 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
         job.worker_id = None
         job.locked_until = None
         await session.commit()
-    await _notify_admins(bot, settings.admins, f"✅ <b>{title}</b> (kod: {code}) yuklandi. Endi Reels tayyorlanadi.")
+    await _notify_admins(bot, settings.admins, f"✅ <b>{html.quote(title)}</b> (kod: {code}) yuklandi. Endi Reels tayyorlanadi.")
 
 
 async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
