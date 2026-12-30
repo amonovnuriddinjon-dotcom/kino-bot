@@ -1,7 +1,8 @@
 import time
 from aiogram import Bot, html
 from aiogram.exceptions import TelegramAPIError
-from datetime import datetime, timezone\nfrom sqlalchemy import select, update
+from datetime import datetime, timezone
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from config import Settings
 from db.models import Channel
