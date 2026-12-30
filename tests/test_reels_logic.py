@@ -97,3 +97,76 @@ def test_reels_job_failed_message_uses_a_real_newline():
 
     assert "\\n" not in message
     assert message == "❌ Reels vazifasi 7 3 marta urinishdan so'ng bajarilmadi.\nSinov xatosi"
+
+
+def test_reels_delivery_retries_only_admins_who_did_not_receive_video(tmp_path):
+    import asyncio
+
+    from reels.worker import _deliver_clip_to_admins
+
+    class FakeJob:
+        payload = {"step": "render"}
+
+    class FakeSession:
+        def __init__(self, job):
+            self.job = job
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def get(self, model, job_id):
+            return self.job
+
+        async def commit(self):
+            return None
+
+    class FakeSessionMaker:
+        def __init__(self, job):
+            self.job = job
+
+        def __call__(self):
+            return FakeSession(self.job)
+
+    class FakeBot:
+        def __init__(self):
+            self.failures = {101}
+            self.calls = []
+
+        async def send_video(self, chat_id, video, caption, supports_streaming):
+            self.calls.append(chat_id)
+            if chat_id in self.failures:
+                raise RuntimeError("Telegram vaqtincha ishlamadi")
+
+    job = FakeJob()
+    sessionmaker = FakeSessionMaker(job)
+    bot = FakeBot()
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"test-video")
+
+    with pytest.raises(RuntimeError, match="barcha adminlarga yuborilmadi"):
+        asyncio.run(_deliver_clip_to_admins(
+            7, sessionmaker, bot, {101, 202}, 1, video, "Sinov lavha"
+        ))
+
+    assert job.payload["deliveries"]["1"] == [202]
+    bot.failures.clear()
+    asyncio.run(_deliver_clip_to_admins(
+        7, sessionmaker, bot, {101, 202}, 1, video, "Sinov lavha"
+    ))
+
+    assert bot.calls == [101, 202, 101]
+    assert job.payload["deliveries"]["1"] == [101, 202]
+
+
+def test_reels_delivery_requires_at_least_one_admin():
+    import asyncio
+
+    from reels.worker import _deliver_clip_to_admins
+
+    with pytest.raises(RuntimeError, match="ADMIN_IDS"):
+        asyncio.run(_deliver_clip_to_admins(
+            7, None, None, set(), 1, None, "Sinov lavha"
+        ))
