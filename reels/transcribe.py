@@ -43,8 +43,8 @@ def _translate_segments(segments: list[dict], api_key: str) -> list[dict]:
         batch = segments[start_index:start_index + 45]
         prompt = (
             "Quyidagi kino dialoglarini o'zbek tiliga tabiiy, qisqa subtitr uslubida tarjima qil. "
-            "Vaqtlarni o'zgartirma. Faqat JSON massiv qaytar: "
-            '[{"start":0.0,"end":2.0,"text":"..."}]. '
+            "Vaqtlarni o'zgartirma. Faqat JSON obyekt qaytar: "
+            '{"segments":[{"start":0.0,"end":2.0,"text":"..."}]}. '
             "Har bir kiruvchi segment uchun bittadan natija bo'lsin. "
             "Ismlar va voqealarni o'ylab topma.\n"
             + json.dumps(batch, ensure_ascii=False)
@@ -59,8 +59,6 @@ def _translate_segments(segments: list[dict], api_key: str) -> list[dict]:
         try:
             parsed = json.loads(content)
             values = parsed if isinstance(parsed, list) else parsed.get("segments", [])
-            if not values:
-                values = json.loads(content[content.find("["):content.rfind("]") + 1])
         except (ValueError, TypeError):
             values = []
         if len(values) != len(batch):
