@@ -216,13 +216,13 @@ async def reject_payment(callback: CallbackQuery, session: AsyncSession):
     payment.admin_id = callback.from_user.id
     payment.rad_sababi = "Chek tasdiqlanmadi"
     payment.hal_qilingan = datetime.now(timezone.utc)
-    user_message = texts.PAYMENT_REJECTED.format(reason="\\nSabab: Chek tasdiqlanmadi.")
+    user_message = texts.PAYMENT_REJECTED.format(reason="\nSabab: Chek tasdiqlanmadi.")
     if payment.turi == "kanal":
         from db.models import ChannelRequest
         request = await session.get(ChannelRequest, payment.ref_id)
         if request:
             request.holat = "rad"
-        user_message = texts.CHANNEL_REJECTED.format(reason="\\nSabab: Chek tasdiqlanmadi.")
+        user_message = texts.CHANNEL_REJECTED.format(reason="\nSabab: Chek tasdiqlanmadi.")
     await session.commit()
     settings = get_settings()
     try:
@@ -232,5 +232,5 @@ async def reject_payment(callback: CallbackQuery, session: AsyncSession):
         )
     except Exception:
         pass
-    await callback.message.edit_caption(caption=(callback.message.caption or "") + "\\n\\n❌ RAD ETILDI")
+    await callback.message.edit_caption(caption=(callback.message.caption or "") + "\n\n❌ RAD ETILDI")
     await callback.answer("To'lov rad etildi.")
