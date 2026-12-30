@@ -1,21 +1,18 @@
 import asyncio
 import logging
 import time
-
 from aiogram import Bot, Dispatcher, html
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
-
-from bot.handlers import movies, start
+from bot.handlers import movies, payments, start
 from bot.middlewares.user import ThrottleMiddleware, UserMiddleware
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
 
 log = logging.getLogger(__name__)
 _sent_errors: dict[str, float] = {}
-
 
 async def on_error(event: ErrorEvent, bot: Bot):
     log.error("Kutilmagan xato", exc_info=event.exception)
@@ -30,7 +27,6 @@ async def on_error(event: ErrorEvent, bot: Bot):
         except Exception:
             log.warning("Adminga xabar yuborilmadi: %s", admin_id)
 
-
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = get_settings()
@@ -41,9 +37,9 @@ async def main():
     dp.message.outer_middleware(ThrottleMiddleware())
     dp.update.outer_middleware(UserMiddleware(sessionmaker))
     dp.errors.register(on_error)
+    dp.include_router(payments.router)
     dp.include_router(movies.router)
     dp.include_router(start.router)
-
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
@@ -54,7 +50,6 @@ async def main():
     finally:
         await bot.session.close()
         await engine.dispose()
-
 
 if __name__ == "__main__":
     asyncio.run(main())
