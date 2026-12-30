@@ -6,8 +6,8 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
-from bot.handlers import movies, payments, start
-from bot.services.subscriptions import reminder_loop
+from bot.handlers import channels, movies, payments, start
+from bot.services.subscriptions import reminder_loop\nfrom bot.services.paid_channels import paid_channel_lifecycle_loop
 from bot.middlewares.user import ThrottleMiddleware, UserMiddleware
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
@@ -39,19 +39,19 @@ async def main():
     dp.update.outer_middleware(UserMiddleware(sessionmaker))
     dp.errors.register(on_error)
     dp.include_router(payments.router)
-    dp.include_router(movies.router)
+    dp.include_router(movies.router)\n    dp.include_router(channels.router)
     dp.include_router(start.router)
-    reminder_task = None
+    reminder_task = None\n    channel_task = None
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         log.info("PostgreSQL bilan aloqa muvaffaqiyatli")
         await bot.delete_webhook()
         log.info("Bot ishga tushdi")
-        reminder_task = asyncio.create_task(reminder_loop(bot, sessionmaker))
+        reminder_task = asyncio.create_task(reminder_loop(bot, sessionmaker))\n        channel_task = asyncio.create_task(paid_channel_lifecycle_loop(bot, sessionmaker))
         await dp.start_polling(bot)
     finally:
-        if reminder_task is not None:
+        if channel_task is not None:\n            channel_task.cancel()\n            try:\n                await channel_task\n            except asyncio.CancelledError:\n                pass\n        if reminder_task is not None:
             reminder_task.cancel()
             try:
                 await reminder_task
