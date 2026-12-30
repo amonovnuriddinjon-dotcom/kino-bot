@@ -204,7 +204,7 @@ GROQ_API_KEY
       Tayyor: obunasizga tugmalar chiqadi, obunadan keyin kod bo'yicha kino keladi.
 - [x] 3. To'liq /addmovie, /delmovie, kanal posti, serial.
       Tayyor: post tugmasi aynan o'sha kinoni beradi.
-- [ ] 4. Obuna, to'lov tasdiqlash, /pending.
+- [x] 4. Obuna, to'lov tasdiqlash, /pending.
       Tayyor: obunachidan faqat post kanali so'raladi.
 - [ ] 5. Majburiy kanal, joy band qilish, /channels.
       Tayyor: joylar to'lganda chek so'ralmaydi.
