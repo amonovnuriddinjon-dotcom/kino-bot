@@ -60,9 +60,9 @@ Worker alohida VPS'da ishlaydi; Telegram bot Railway'da qoladi. Ikkalasi bitta P
 1. Admin `/addmovie` orqali video fayl yoki huquqi bor video havolasini yuboradi.
 2. Video ombor kanalida saqlanadi yoki Worker `yt-dlp` orqali havoladan yuklaydi (playlist emas, 2 GB gacha).
 3. Worker Telethon orqali ombor kanalidan videoni yuklab oladi, FFmpeg bilan audioni 16 kHz mono FLAC qiladi.
-4. Groq Whisper `whisper-large-v3` audio matnini vaqt belgilari bilan oladi; DeepSeek matnni o'zbekcha subtitrga tarjima qiladi.
-5. Dastlabki 5 daqiqalik tarjima adminlarga yuboriladi. Admin tasdiqlagach, Worker sahna va ovoz faolligini tahlil qilib, 30–60 soniyalik 2 ta lavhani tanlaydi.
-6. Har lavha 1080×1920 formatda, xira fon, o'zbekcha subtitr va kino kodi suv belgisi bilan render qilinadi. Tayyor videolar adminlarga yuboriladi.
+4. Avval faqat dastlabki 5 daqiqa Groq Whisper `whisper-large-v3` bilan matnga olinadi va DeepSeek orqali o'zbekchaga tarjima qilinadi. Namuna adminlarga yuboriladi.
+5. Admin tarjimani tasdiqlagach, Worker butun filmni transkripsiya va tarjima qiladi; so'ng sahna chegaralari va audio RMS cho'qqilarini tahlil qilib, 30–60 soniyalik 2 ta lavhani tanlaydi.
+6. Har lavha 1080×1920 formatda, xira fon, o'zbekcha subtitr va kino kodi suv belgisi bilan render qilinadi. Yakunida kino kodi ko'rsatiladi va tayyor videolar adminlarga yuboriladi.
 
 Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang. DRM yoki boshqa himoyani aylanib o'tish amalga oshirilmaydi.
 
