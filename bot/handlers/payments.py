@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import texts
 from bot.keyboards.payments import admin_contact, payment_review, subscription_plans
-from bot.services.subscriptions import PLANS, active_subscription, grant_subscription\nfrom bot.services.channels import clear_membership_cache
+from bot.services.subscriptions import PLANS, active_subscription, grant_subscription
+from bot.services.channels import clear_membership_cache
 from bot.states.payments import SubscriptionPurchase
 from config import get_settings
 from db.models import Payment, User
