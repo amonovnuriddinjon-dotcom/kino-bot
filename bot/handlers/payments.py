@@ -14,7 +14,7 @@ from bot.services.subscriptions import PLANS, active_subscription, grant_subscri
 from bot.services.channels import clear_membership_cache
 from bot.states.payments import SubscriptionPurchase
 from config import get_settings
-from db.models import Payment, User
+from db.models import ChannelRequest, Payment, User
 
 router = Router()
 router.message.filter(F.chat.type == "private")
@@ -125,11 +125,20 @@ async def pending_payments(message: Message, session: AsyncSession):
     for payment in rows:
         user = await session.get(User, payment.user_id)
         user_label = html.quote(f"{user.ism} (@{user.username})" if user and user.username else (user.ism if user else str(payment.user_id)))
-        caption = texts.PAYMENT_REVIEW.format(
-            id=payment.id, user=user_label,
-            plan="1 hafta" if payment.ref_id == 7 else "1 oy",
-            amount=payment.summa,
-        )
+        if payment.turi == "kanal":
+            request = await session.get(ChannelRequest, payment.ref_id)
+            caption = texts.CHANNEL_PAYMENT_REVIEW.format(
+                id=payment.id, user=user_label,
+                name=html.quote(request.nom if request else "Kanal topilmadi"),
+                chat_id=request.chat_id if request else "—",
+                url=html.quote(request.havola if request and request.havola else "Yopiq"),
+            )
+        else:
+            caption = texts.PAYMENT_REVIEW.format(
+                id=payment.id, user=user_label,
+                plan="1 hafta" if payment.ref_id == 7 else "1 oy",
+                amount=payment.summa,
+            )
         if payment.chek_turi == "photo":
             await message.answer_photo(payment.chek_file_id, caption=caption, reply_markup=payment_review(payment.id))
         else:
