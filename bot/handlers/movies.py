@@ -157,10 +157,7 @@ async def add_movie_episode(message: Message, state: FSMContext, session: AsyncS
     if episode is None or episode < 1:
         await message.answer(texts.ADD_MOVIE_EPISODE)
         return
-    data = await state.get_data()
-    series = await get_or_create_series(session, data["series_name"])
-    await state.update_data(series_id=series.id, qism=episode)
-    await session.commit()
+    await state.update_data(qism=episode)
     await state.set_state(AddMovie.rights)
     await message.answer("Kino huquq holatini tanlang:", reply_markup=rights_keyboard())
 
@@ -224,9 +221,13 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
         await state.clear()
         await callback.answer("Ma'lumotlar topilmadi. /addmovie bilan qayta boshlang.", show_alert=True)
         return
+    series_id = None
+    if data.get("series_name"):
+        series = await get_or_create_series(session, data["series_name"])
+        series_id = series.id
     movie = Movie(
         nom=data["nom"], ombor_msg_id=data["ombor_msg_id"],
-        series_id=data.get("series_id"), qism=data.get("qism"),
+        series_id=series_id, qism=data.get("qism"),
         huquq_holati=data["huquq_holati"], holat="faol",
     )
     session.add(movie)
