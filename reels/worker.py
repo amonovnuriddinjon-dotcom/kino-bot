@@ -177,13 +177,13 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
         )
         duration = await asyncio.to_thread(probe_duration, video)
         clips = await asyncio.to_thread(
-            choose_clips, segments, scenes, audio_points, duration, settings.deepseek_api_key
+            choose_clips, segments, scenes, audio_points, duration, settings.deepseek_api_key, settings.deepseek_model
         )
         for index, clip in enumerate(clips, 1):
             output = work / f"reels-{index}.mp4"
             await asyncio.to_thread(render_clip, video, segments, clip, output, code)
             caption = (
-                f"🎬 <b>{title}</b> — {index}-lavha\n"
+                f"🎬 <b>{html.quote(title)}</b> — {index}-lavha\n"
                 f"🔢 Kino kodi: <code>{code}</code>\n"
                 f"⏱ {int(clip['oxiri']-clip['boshi'])} soniya"
             )
@@ -199,7 +199,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
             job.worker_id = None
             job.locked_until = None
             await session.commit()
-        await _notify_admins(bot, settings.admins, f"✅ <b>{title}</b> uchun 2 ta Reels tayyor. Kino kodi: {code}")
+        await _notify_admins(bot, settings.admins, f"✅ <b>{html.quote(title)}</b> uchun 2 ta Reels tayyor. Kino kodi: {code}")
 
 
 async def process_job(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
@@ -243,9 +243,16 @@ async def main():
                 log.exception("Reels vazifa xatosi: %s", job_id)
                 final = await fail_or_retry(sessionmaker, job_id, str(exc))
                 if final:
+                    async with sessionmaker() as session:
+                        failed_job = await session.get(ReelsJob, job_id)
+                        if failed_job:
+                            failed_movie = await session.get(Movie, failed_job.movie_id)
+                            if failed_movie and failed_movie.holat == "tayyorlanmoqda":
+                                failed_movie.holat = "xato"
+                            await session.commit()
                     await _notify_admins(
                         bot, settings.admins,
-                        f"❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajarilmadi.\n{str(exc)[:700]}",
+                        f"❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajarilmadi.\n{html.quote(str(exc)[:700])}",
                     )
             finally:
                 heartbeat.cancel()
