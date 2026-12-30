@@ -64,11 +64,18 @@ def download_authorized_video(url: str, output_dir: str) -> Path:
             raise ValueError("Video 2 GB limitdan katta.")
         downloaded = Path(ydl.prepare_filename(info))
         if not downloaded.exists():
-            candidates = list(folder.glob("source.*"))
-            candidates = [p for p in candidates if p.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov"}]
-            if not candidates:
+            preferred = folder / "source.mp4"
+            candidates = [
+                p for p in folder.glob("source.*")
+                if p.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov"}
+                and not p.name.endswith((".part", ".ytdl"))
+            ]
+            if preferred.exists():
+                downloaded = preferred
+            elif candidates:
+                downloaded = max(candidates, key=lambda path: path.stat().st_size)
+            else:
                 raise RuntimeError("Yuklangan video fayli topilmadi.")
-            downloaded = candidates[0]
     if downloaded.stat().st_size > MAX_DOWNLOAD_BYTES:
         downloaded.unlink(missing_ok=True)
         raise ValueError("Video 2 GB limitdan katta.")
