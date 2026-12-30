@@ -1,14 +1,13 @@
-from aiogram import F, Router, html
+from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 from sqlalchemy import update
 
 from bot import texts
-from bot.keyboards.subscription import required_channels as channels_keyboard
 from bot.services.channels import check_membership
-from bot.services.movies import find_movie, parse_movie_code
+from bot.services.movies import find_movie
 from config import get_settings
 from db.models import Movie
 
@@ -99,13 +98,13 @@ async def add_movie_wrong_name(message: Message):
 
 
 @router.callback_query(F.data == "subscription:check")
-async def check_subscription_callback(callback, session):
+async def check_subscription_callback(callback: CallbackQuery, session):
     settings = get_settings()
     ok, missing = await check_membership(
         callback.bot, session, settings, callback.from_user.id, force=True
     )
     if ok:
         await callback.message.edit_text(texts.SUBSCRIPTION_OK)
+        await callback.answer()
     else:
         await callback.answer(texts.CHECK_AGAIN, show_alert=True)
-    await callback.answer()
