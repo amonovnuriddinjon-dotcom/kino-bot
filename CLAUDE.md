@@ -202,7 +202,7 @@ GROQ_API_KEY
       Tayyor: bot Railway'da /start ga javob beradi.
 - [x] 2. Kanal tekshiruvi va kino berish (sinov uchun oddiy /addmovie: video + nom).
       Tayyor: obunasizga tugmalar chiqadi, obunadan keyin kod bo'yicha kino keladi.
-- [ ] 3. To'liq /addmovie, /delmovie, kanal posti, serial.
+- [x] 3. To'liq /addmovie, /delmovie, kanal posti, serial.
       Tayyor: post tugmasi aynan o'sha kinoni beradi.
 - [ ] 4. Obuna, to'lov tasdiqlash, /pending.
       Tayyor: obunachidan faqat post kanali so'raladi.
