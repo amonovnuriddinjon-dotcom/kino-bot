@@ -42,6 +42,7 @@ class Movie(Base):
     kod: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     nom: Mapped[str] = mapped_column(String(255), nullable=False)
     ombor_msg_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     post_msg_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     series_id: Mapped[int | None] = mapped_column(ForeignKey("series.id", ondelete="SET NULL"), nullable=True)
     qism: Mapped[int | None] = mapped_column(Integer, nullable=True)
