@@ -1,6 +1,7 @@
 from aiogram import F, Router, html
 from aiogram.filters import CommandStart
 from aiogram.filters.command import CommandObject
+from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +18,7 @@ router.message.filter(F.chat.type == "private")
 
 
 @router.message(CommandStart())
-async def start(message: Message, command: CommandObject, session: AsyncSession):
+async def start(message: Message, command: CommandObject, session: AsyncSession, state: FSMContext):
     settings = get_settings()
     await message.answer(
         texts.START.format(ism=html.quote(message.from_user.first_name)),
@@ -29,6 +30,8 @@ async def start(message: Message, command: CommandObject, session: AsyncSession)
         return
     ok, missing = await check_membership(message.bot, session, settings, message.from_user.id)
     if not ok:
+        if code is not None:
+            await state.update_data(pending_movie_code=code)
         await message.answer(texts.SUBSCRIBE_REQUIRED, reply_markup=channels_keyboard(missing))
         return
     if code is not None:
