@@ -15,6 +15,10 @@ def validate_source_url(url: str) -> str:
     parsed = urlparse(value)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("Havola http yoki https bilan boshlanishi kerak.")
+    if parsed.username or parsed.password:
+        raise ValueError("Login yoki parol kiritilgan havolalar qabul qilinmaydi.")
+    if parsed.port and parsed.port not in {80, 443}:
+        raise ValueError("Faqat standart http/https portlari ruxsat etiladi.")
     host = parsed.hostname.lower().rstrip(".")
     if host in {"localhost", "localhost.localdomain"}:
         raise ValueError("Mahalliy manzillardan video yuklab bo'lmaydi.")
@@ -55,7 +59,8 @@ def download_authorized_video(url: str, output_dir: str) -> Path:
     }
     with YoutubeDL(options) as ydl:
         info = ydl.extract_info(safe_url, download=True)
-        if info.get("filesize") and info["filesize"] > MAX_DOWNLOAD_BYTES:
+        estimated_size = info.get("filesize") or info.get("filesize_approx")
+        if estimated_size and estimated_size > MAX_DOWNLOAD_BYTES:
             raise ValueError("Video 2 GB limitdan katta.")
         downloaded = Path(ydl.prepare_filename(info))
         if not downloaded.exists():
