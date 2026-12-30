@@ -31,6 +31,7 @@ from reels.transcribe import transcribe_to_uzbek
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("reels.worker")
+LINK_MOVIE_POST_CAPTION = "🎬 <b>{title}</b>\n🔢 Kino kodi: <code>{code}</code>"
 
 
 def _session_cipher(bot_token: str) -> Fernet:
@@ -150,7 +151,7 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
         if not post_id:
             try:
                 me = await bot.get_me()
-                caption = f"🎬 <b>{html.quote(title)}</b>\\n🔢 Kino kodi: <code>{code}</code>"
+                caption = LINK_MOVIE_POST_CAPTION.format(title=html.quote(title), code=code)
                 keyboard = movie_post_keyboard(me.username, code)
                 if poster_file_id:
                     post = await bot.send_photo(settings.post_channel_id, poster_file_id, caption=caption, reply_markup=keyboard)
