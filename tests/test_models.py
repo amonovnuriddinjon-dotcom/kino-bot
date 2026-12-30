@@ -2,7 +2,7 @@ from db.base import Base
 from db import models  # noqa: F401
 
 def test_all_tables_are_registered():
-    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests", "ads", "broadcasts"}
+    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests", "ads", "broadcasts", "transcripts", "reels_jobs", "worker_sessions"}
 
 def test_payment_fields_and_foreign_key():
     payments = Base.metadata.tables["payments"]
@@ -25,3 +25,16 @@ def test_paid_channel_model_fields():
     fk = next(iter(requests.c.user_id.foreign_keys))
     assert fk.target_fullname == "users.telegram_id"
     assert fk.ondelete == "CASCADE"
+
+
+def test_reels_models_and_movie_source_fields():
+    movies = Base.metadata.tables["movies"]
+    assert "source_url" in movies.c
+    jobs = Base.metadata.tables["reels_jobs"]
+    assert {"movie_id", "turi", "holat", "payload", "attempts", "worker_id", "locked_until"} <= set(jobs.c.keys())
+    fk = next(iter(jobs.c.movie_id.foreign_keys))
+    assert fk.target_fullname == "movies.kod"
+    transcripts = Base.metadata.tables["transcripts"]
+    assert {"movie_id", "segments", "created_at"} <= set(transcripts.c.keys())
+    sessions = Base.metadata.tables["worker_sessions"]
+    assert {"id", "session_string", "updated_at"} <= set(sessions.c.keys())

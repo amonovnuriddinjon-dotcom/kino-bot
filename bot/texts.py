@@ -52,3 +52,44 @@ CHANNELS_TITLE = "📢 <b>Faol pulli kanallar</b> — {count}/6"
 CHANNEL_STOPPED = "Kanal majburiy obunolar ro'yxatidan chiqarildi."
 CHANNEL_EXPIRED = "⏰ Kanalingizning 14 kunlik muddati tugadi. U majburiy obunolar ro'yxatidan chiqarildi."
 CHANNEL_REMINDER = "⏰ Eslatma: kanalingizning pulli muddati 2 kundan keyin tugaydi ({until})."
+
+
+# 8-bosqich: Reels va havola orqali kino qo'shish
+ADD_MOVIE_SOURCE_PROMPT = "Video fayl yoki foydalanish huquqingiz bor manbaning havolasini yuboring.\\nBekor qilish: /cancel"
+ADD_MOVIE_LINK_INVALID = "Havola noto'g'ri. Faqat http/https manzil yuboring. Faqat foydalanish huquqingiz bor videolarni yuklash mumkin."
+ADD_MOVIE_LINK_ACCEPTED = "Havola qabul qilindi. Video 2 GB gacha yuklanadi."
+ADD_MOVIE_LINK_QUEUED = "Havola orqali yuklash navbatga qo'shildi; tayyor bo'lgach kanalga chiqadi."
+ADD_MOVIE_REELS_QUEUED = "2 ta Reels tayyorlash navbatga qo'shildi."
+ADD_MOVIE_RIGHTS_PROMPT = "Kino huquq holatini tanlang. Faqat foydalanish huquqingiz bor kontentni qo'shing:"
+ADD_MOVIE_SOURCE_LINK = "Havola orqali yuklanadi"
+ADD_MOVIE_SOURCE_FILE = "Yuklangan video fayl"
+
+REELS_QUEUE_EMPTY = "🎬 Reels navbati hozircha bo'sh."
+REELS_QUEUE_TITLE = "🎬 <b>Reels navbati — oxirgi 10 ta</b>"
+REELS_TRANSLATION_PREVIEW_TITLE = "📝 <b>5 daqiqalik o'zbekcha subtitr namunasi</b>"
+REELS_TRANSLATION_PREVIEW_HINT = "Tarjima sifatini tekshiring:"
+REELS_JOB_DOWNLOADED = "✅ <b>{title}</b> (kod: {code}) yuklandi. Endi Reels tayyorlanadi."
+REELS_CLIP_CAPTION = "🎬 <b>{title}</b> — {index}-lavha\\n🔢 Kino kodi: <code>{code}</code>\\n⏱ {seconds} soniya"
+REELS_JOB_COMPLETED = "✅ <b>{title}</b> uchun 2 ta Reels tayyor. Kino kodi: {code}"
+REELS_JOB_FAILED = "❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajarilmadi.\\n{error}"
+REELS_TRANSCRIPT_MISSING = "Reels transkripti topilmadi. /reels orqali vazifani tekshiring."
+REELS_WORKER_CONFIG_ERROR = "VPS Variables ichida API_ID va API_HASH kiriting."
+REELS_WORKER_BUSY = "Boshqa Reels worker allaqachon ishlayapti. Ikkinchi worker ishga tushirilmadi."
+
+REELS_INVALID_JOB_ID = "Noto'g'ri vazifa raqami."
+REELS_NOT_WAITING = "Bu vazifa tarjima tasdig'ini kutmayapti."
+REELS_APPROVED = "✅ Tarjima tasdiqlandi. #{job_id} — 2 ta Reels tayyorlash navbatga qaytdi."
+REELS_APPROVED_ALERT = "Tasdiqlandi."
+REELS_REJECTED_ERROR = "Admin tarjima namunasini rad etdi."
+REELS_REJECTED = "❌ Reels vazifasi #{job_id} bekor qilindi."
+REELS_REJECTED_ALERT = "Bekor qilindi."
+REELS_STATUS = {
+    "pending": "⏳ Navbatda",
+    "processing": "⚙️ Ishlanmoqda",
+    "waiting_approval": "📝 Tarjima tasdig'ini kutmoqda",
+    "completed": "✅ Tayyor",
+    "failed": "❌ Xato",
+}
+REELS_KINDS = {"yuklash": "Havoladan yuklash", "lavha": "2 ta Reels", "sharh": "Sharhli video"}
+
+REELS_POST_FAILED = "⚠️ Kino yuklandi, lekin kanalga post chiqarishda xato yuz berdi. Reels tayyorlash davom etadi."

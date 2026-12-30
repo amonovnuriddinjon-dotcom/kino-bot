@@ -1,3 +1,4 @@
+import asyncio
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -7,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import texts
 from bot.keyboards.movies import (
-    add_movie_series_mode, delete_keyboard, movie_post_keyboard,
+    add_movie_series_mode, cancel_keyboard, delete_keyboard, movie_post_keyboard,
     next_episode_keyboard, poster_keyboard, preview_keyboard, rights_keyboard,
 )
 from bot.keyboards.subscription import required_channels
@@ -15,7 +16,8 @@ from bot.services.channels import check_membership
 from bot.services.movies import find_movie, get_next_episode, get_or_create_series, parse_movie_code
 from bot.states.movies import AddMovie, DeleteMovie
 from config import get_settings
-from db.models import ChannelRequest, Movie
+from db.models import ChannelRequest, Movie, ReelsJob
+from reels.download import validate_source_url
 
 router = Router()
 router.message.filter(F.chat.type == "private")
@@ -63,7 +65,7 @@ async def add_movie_start(message: Message, state: FSMContext):
         return
     await state.clear()
     await state.set_state(AddMovie.video)
-    await message.answer(texts.ADD_MOVIE_VIDEO + "\nBekor qilish: /cancel")
+    await message.answer(texts.ADD_MOVIE_VIDEO + "\n" + texts.ADD_MOVIE_SOURCE_PROMPT, reply_markup=cancel_keyboard())
 
 
 @router.message(Command("delmovie"))
@@ -107,12 +109,29 @@ async def add_movie_video(message: Message, state: FSMContext):
     )
     await state.update_data(ombor_msg_id=copied.message_id)
     await state.set_state(AddMovie.name)
-    await message.answer(texts.ADD_MOVIE_NAME)
+    await message.answer(texts.ADD_MOVIE_NAME, reply_markup=cancel_keyboard())
 
+
+@router.message(AddMovie.video, F.text)
+async def add_movie_source_link(message: Message, state: FSMContext):
+    if not admin(message.from_user.id):
+        await state.clear()
+        await message.answer(texts.ADMIN_ONLY)
+        return
+    try:
+        source_url = await asyncio.to_thread(validate_source_url, message.text)
+    except (ValueError, OSError):
+        await message.answer(
+            texts.ADD_MOVIE_LINK_INVALID
+        )
+        return
+    await state.update_data(source_url=source_url)
+    await state.set_state(AddMovie.name)
+    await message.answer(texts.ADD_MOVIE_NAME + "\n" + texts.ADD_MOVIE_LINK_ACCEPTED, reply_markup=cancel_keyboard())
 
 @router.message(AddMovie.video)
 async def add_movie_wrong_video(message: Message):
-    await message.answer(texts.ADD_MOVIE_VIDEO)
+    await message.answer(texts.ADD_MOVIE_VIDEO + " " + texts.ADD_MOVIE_SOURCE_PROMPT, reply_markup=cancel_keyboard())
 
 
 @router.message(AddMovie.name, F.text)
@@ -133,7 +152,7 @@ async def add_movie_single(callback: CallbackQuery, state: FSMContext):
         return
     await state.update_data(series_id=None, qism=None)
     await state.set_state(AddMovie.rights)
-    await callback.message.answer("Kino huquq holatini tanlang:", reply_markup=rights_keyboard())
+    await callback.message.answer(texts.ADD_MOVIE_RIGHTS_PROMPT, reply_markup=rights_keyboard())
     await callback.answer()
 
 
@@ -166,7 +185,7 @@ async def add_movie_episode(message: Message, state: FSMContext, session: AsyncS
         return
     await state.update_data(qism=episode)
     await state.set_state(AddMovie.rights)
-    await message.answer("Kino huquq holatini tanlang:", reply_markup=rights_keyboard())
+    await message.answer("Kino huquq holatini tanlang. Faqat foydalanish huquqingiz bor kontentni qo'shing:", reply_markup=rights_keyboard())
 
 
 @router.callback_query(F.data.startswith("addmovie:rights:"))
@@ -205,9 +224,10 @@ async def show_preview(message: Message, state: FSMContext):
     await state.set_state(AddMovie.preview)
     kind = "Serial" if data.get("series_name") else "Yakka kino"
     episode = f"\nQism: {data['qism']}" if data.get("qism") else ""
+    source_note = texts.ADD_MOVIE_SOURCE_LINK if data.get("source_url") else texts.ADD_MOVIE_SOURCE_FILE
     caption = (
         f"🎬 <b>{data['nom']}</b>\nTuri: {kind}{episode}"
-        f"\nHuquq: {RIGHTS[data['huquq_holati']]}\n\n{texts.ADD_MOVIE_PREVIEW}"
+        f"\nManba: {source_note}\nHuquq: {RIGHTS[data['huquq_holati']]}\n\n{texts.ADD_MOVIE_PREVIEW}"
     )
     if data.get("poster_file_id"):
         await message.answer_photo(
@@ -223,8 +243,8 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
         await callback.answer(texts.ADMIN_ONLY, show_alert=True)
         return
     data = await state.get_data()
-    required = ("nom", "ombor_msg_id", "huquq_holati")
-    if any(data.get(key) is None for key in required):
+    required = ("nom", "huquq_holati")
+    if any(data.get(key) is None for key in required) or not (data.get("ombor_msg_id") or data.get("source_url")):
         await state.clear()
         await callback.answer("Ma'lumotlar topilmadi. /addmovie bilan qayta boshlang.", show_alert=True)
         return
@@ -232,15 +252,28 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
     if data.get("series_name"):
         series = await get_or_create_series(session, data["series_name"])
         series_id = series.id
+    is_link = bool(data.get("source_url"))
     movie = Movie(
-        nom=data["nom"], ombor_msg_id=data["ombor_msg_id"],
+        nom=data["nom"], ombor_msg_id=data.get("ombor_msg_id") or 0,
+        source_url=data.get("source_url"),
         series_id=series_id, qism=data.get("qism"),
-        huquq_holati=data["huquq_holati"], holat="faol",
+        huquq_holati=data["huquq_holati"],
+        holat="tayyorlanmoqda" if is_link else "faol",
     )
     session.add(movie)
     await session.flush()
+    reels_job = ReelsJob(
+        movie_id=movie.kod,
+        turi="yuklash" if is_link else "lavha",
+        holat="pending",
+        payload={
+            "url": data.get("source_url"),
+            "poster_file_id": data.get("poster_file_id"),
+        } if is_link else {"step": "transcribe"},
+    )
+    session.add(reels_job)
     settings = get_settings()
-    if settings.post_channel_id:
+    if settings.post_channel_id and not is_link:
         me = await callback.bot.get_me()
         caption = f"🎬 <b>{movie.nom}</b>\n🔢 Kino kodi: <code>{movie.kod}</code>"
         if movie.qism:
@@ -258,7 +291,11 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
         movie.post_msg_id = post.message_id
     await session.commit()
     await state.clear()
-    await callback.message.answer(texts.MOVIE_SAVED.format(kod=movie.kod))
+    status_note = (
+        "\n" + texts.ADD_MOVIE_LINK_QUEUED
+        if is_link else "\n" + texts.ADD_MOVIE_REELS_QUEUED
+    )
+    await callback.message.answer(texts.MOVIE_SAVED.format(kod=movie.kod) + status_note)
     await callback.answer("Kino saqlandi.")
 
 
@@ -268,7 +305,8 @@ async def delete_movie_find(message: Message, state: FSMContext, session: AsyncS
     if code is None:
         await message.answer(texts.BAD_CODE)
         return
-    movie = await find_movie(session, code)
+    from sqlalchemy import select
+    movie = await session.scalar(select(Movie).where(Movie.kod == code, Movie.holat != "ochirilgan"))
     if movie is None:
         await message.answer(texts.MOVIE_NOT_FOUND)
         return
@@ -285,7 +323,8 @@ async def delete_movie_confirm(callback: CallbackQuery, state: FSMContext, sessi
         await callback.answer(texts.ADMIN_ONLY, show_alert=True)
         return
     code = int(callback.data.rsplit(":", 1)[-1])
-    movie = await find_movie(session, code)
+    from sqlalchemy import select
+    movie = await session.scalar(select(Movie).where(Movie.kod == code, Movie.holat != "ochirilgan"))
     if movie is None:
         await state.clear()
         await callback.answer("Kino topilmadi yoki allaqachon o'chirilgan.", show_alert=True)
