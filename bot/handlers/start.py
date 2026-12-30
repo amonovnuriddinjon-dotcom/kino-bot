@@ -5,11 +5,11 @@ from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import texts
+from bot.handlers.movies import deliver_movie
 from bot.keyboards.main import main_menu
 from bot.keyboards.subscription import required_channels as channels_keyboard
 from bot.services.channels import check_membership
 from bot.services.movies import parse_movie_code
-from bot.handlers.movies import deliver_movie
 from config import get_settings
 
 router = Router()
@@ -37,6 +37,11 @@ async def start(message: Message, command: CommandObject, session: AsyncSession)
         await message.answer(texts.ASK_CODE)
 
 
+@router.message(F.text.in_({texts.BTN_OBUNA, texts.BTN_KANAL, texts.BTN_REKLAMA, texts.BTN_YORDAM}))
+async def menu_soon(message: Message):
+    await message.answer(texts.SOON)
+
+
 @router.message(F.text)
 async def movie_code(message: Message, session: AsyncSession):
     code = parse_movie_code(message.text)
@@ -49,8 +54,3 @@ async def movie_code(message: Message, session: AsyncSession):
         await message.answer(texts.SUBSCRIBE_REQUIRED, reply_markup=channels_keyboard(missing))
         return
     await deliver_movie(message, code, session)
-
-
-@router.message(F.text.in_({texts.BTN_OBUNA, texts.BTN_KANAL, texts.BTN_REKLAMA, texts.BTN_YORDAM}))
-async def menu_soon(message: Message):
-    await message.answer(texts.SOON)
