@@ -26,15 +26,18 @@ async def claim_next_job(sessionmaker, worker_id: str) -> int | None:
                 error_message="Worker uchinchi urinishda to'xtab qoldi; vazifa avtomatik xato deb belgilandi.",
             )
         )
+        await session.execute(
+            update(ReelsJob)
+            .where(
+                ReelsJob.holat == "processing",
+                ReelsJob.locked_until < now,
+                ReelsJob.attempts < 3,
+            )
+            .values(holat="pending", worker_id=None, locked_until=None)
+        )
         query = (
             select(ReelsJob)
-            .where(
-                ReelsJob.attempts < 3,
-                or_(
-                    ReelsJob.holat == "pending",
-                    and_(ReelsJob.holat == "processing", ReelsJob.locked_until < now),
-                ),
-            )
+            .where(ReelsJob.attempts < 3, ReelsJob.holat == "pending")
             .order_by(ReelsJob.created_at, ReelsJob.id)
             .with_for_update(skip_locked=True)
             .limit(1)
