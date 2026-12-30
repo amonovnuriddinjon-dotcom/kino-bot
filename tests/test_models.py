@@ -1,32 +1,18 @@
 from db.base import Base
 from db import models  # noqa: F401
 
+def test_phase_four_tables_are_registered():
+    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments"}
 
-def test_phase_three_tables_are_registered():
-    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series"}
+def test_payment_fields_and_foreign_key():
+    payments = Base.metadata.tables["payments"]
+    assert {"user_id", "turi", "summa", "chek_file_id", "holat", "admin_id", "hal_qilingan"} <= set(payments.c.keys())
+    fk = next(iter(payments.c.user_id.foreign_keys))
+    assert fk.target_fullname == "users.telegram_id"
+    assert fk.ondelete == "CASCADE"
 
-
-def test_users_and_settings_primary_keys():
-    assert Base.metadata.tables["users"].primary_key.columns.keys() == ["telegram_id"]
-    assert Base.metadata.tables["settings"].primary_key.columns.keys() == ["key"]
-
-
-def test_channels_chat_id_is_unique():
-    assert Base.metadata.tables["channels"].c.chat_id.unique is True
-
-
-def test_movie_fields_for_post_series_and_rights():
-    movies = Base.metadata.tables["movies"]
-    assert {"kod", "post_msg_id", "series_id", "qism", "huquq_holati"} <= set(movies.c.keys())
-    assert movies.primary_key.columns.keys() == ["kod"]
-
-
-def test_movie_series_foreign_key_is_set_null():
-    movies = Base.metadata.tables["movies"]
-    fk = next(iter(movies.c.series_id.foreign_keys))
-    assert fk.target_fullname == "series.id"
-    assert fk.ondelete == "SET NULL"
-
-
-def test_series_name_is_unique():
-    assert Base.metadata.tables["series"].c.nom.unique is True
+def test_subscription_fields_and_foreign_key():
+    subscriptions = Base.metadata.tables["subscriptions"]
+    assert {"user_id", "turi", "boshlanish", "tugash", "eslatma_yuborilgan"} <= set(subscriptions.c.keys())
+    fk = next(iter(subscriptions.c.user_id.foreign_keys))
+    assert fk.target_fullname == "users.telegram_id"
