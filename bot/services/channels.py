@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config import Settings
 from db.models import Channel
 
-_cache: dict[int, tuple[float, bool]] = {}
+_cache: dict[int, tuple[float, bool, list[tuple[str, str]]]] = {}
 CACHE_SECONDS = 60
 
 
@@ -36,7 +36,7 @@ async def check_membership(
     now = time.monotonic()
     cached = _cache.get(user_id)
     if not force and cached and now - cached[0] < CACHE_SECONDS:
-        return cached[1], []
+        return cached[1], list(cached[2])
 
     missing: list[tuple[str, str]] = []
     for chat_id, name, url, is_post in await required_channels(session, settings):
@@ -68,11 +68,10 @@ async def check_membership(
                     )
                 except TelegramAPIError:
                     pass
-            # Tekshirib bo'lmaydigan kanal foydalanuvchini bloklamaydi.
             continue
 
     ok = not missing
-    _cache[user_id] = (now, ok)
+    _cache[user_id] = (now, ok, list(missing))
     if len(_cache) > 20_000:
         _cache.clear()
     return ok, missing
