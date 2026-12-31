@@ -26,7 +26,7 @@ async def render_commentary_video(video: Path, items: list[dict], output: Path,
     total_voice = 0.0
     for index, item in enumerate(items, 1):
         voice = work / f"voice-{index:02}.mp3"
-        await synthesize_commentary(str(item["matn"]), voice)
+        narration = str(item["matn"]).strip()\n        if index == len(items):\n            narration = narration.rstrip(" .") + f". Davomi botda, kod: {movie_code}."\n        await synthesize_commentary(narration, voice)
         voice_duration = _duration(voice)
         if voice_duration <= 0:
             raise RuntimeError("Sharhlovchi audiosining davomiyligi aniqlanmadi.")
