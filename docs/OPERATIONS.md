@@ -1,6 +1,6 @@
 # Ishga tushirish va xatolarni tekshirish qo'llanmasi
 
-Bu qo'llanma 10-bosqich uchun: loglarni ko'rish, zaxirani tiklashni mashq qilish va nosozlikdan keyingi tekshiruv.
+Bu qo'llanma botni ishga tushirish, loglarni ko'rish, Redis va fon vazifalarini nazorat qilish, zaxirani tiklashni mashq qilish hamda nosozlikdan keyingi tekshiruv uchun.
 
 ## 1. GitHub Actions tekshiruvi
 
@@ -66,7 +66,7 @@ Loglarni ommaga yubormang: ularda ichki chat ID, fayl yo'llari yoki xizmat tafsi
 
 | Belgisi | Ehtimoliy sabab | Tekshirish |
 |---|---|---|
-| Bot DB'ga ulana olmaydi | DATABASE_URL noto'g'ri, DB uxlagan yoki tarmoq yopiq | Railway PostgreSQL holati va Variables'ni tekshiring |
+| Bot DB'ga ulana olmaydi | DATABASE_URL noto'g'ri, DB uxlagan yoki tarmoq yopiq | Railway PostgreSQL holati va Variables'ni tekshiring |\n| Bot Redis sabab ishga tushmaydi | REDIS_URL noto'g'ri yoki Redis service ishlamayapti | Railway Redis service holati va bot Variables'dagi REDIS_URL reference'ni tekshiring |\n| FSM bosqichi saqlanmaydi | Redis ulanishi uzilgan | Redis loglari va botdagi Redis ulanish xabarlarini tekshiring |\n| To'lov cheki adminga kelmadi | Admin botni bloklagan yoki Telegram vaqtincha xato qaytargan | `admin_payment_notifications` navbatini va `payment_notification_loop` loglarini tekshiring; 10 urinishdan keyin `failed` holati qo'lda ko'rib chiqiladi |\n| Ommaviy yuborish boshlanmayapti | Boshqa bot nusxasi advisory lockni ushlab turibdi | Ikkinchi nusxa faol emasligini tekshiring; DB ulanishi uzilganda lock avtomatik bo'shaydi |
 | Migratsiya xatosi | Alembic versiyalari mos emas yoki DB ruxsati yetarli emas | Deployment logidagi Alembic xatosini tekshiring; production'da qo'lda jadval o'chirmang |
 | Bot kanalda post qila olmaydi | Bot admin emas yoki huquq yetarli emas | POST_CHANNEL_ID va botning kanal huquqlarini tekshiring |
 | Worker advisory lock ololmaydi | Boshqa worker ishlayapti | Ikkinchi worker'ni ishga tushirmang; avval mavjud worker holatini tekshiring |
@@ -90,3 +90,12 @@ Loglarni ommaga yubormang: ularda ichki chat ID, fayl yo'llari yoki xizmat tafsi
 ## 6. Haqiqiy production tiklash
 
 Agar production bazani tiklash zarur bo'lsa, avval bot va worker'ni to'xtating, joriy bazaning alohida zaxirasini oling, so'ng backup faylni alohida tekshiring. Tiklash amali mavjud ma'lumotlarni almashtirishi mumkin. Buni faqat tajribali operator production maqsad manzilini ikki marta tekshirgandan keyin bajarsin. Oddiy restore mashqi uchun yuqoridagi `kino_restore_*` sinov bazasidan foydalaning.
+
+## 7. 11-bosqich: ishonchlilik tekshiruvlari
+
+- `REDIS_URL` Railway bot service Variables'da sozlangan; bot logida Redis ulanishi muvaffaqiyatli ekanligi ko'rinadi.
+- Bot qayta ishga tushirilganda sinov FSM bosqichi (masalan, chek kutish) Redis'dan tiklanishini alohida sinang.
+- Ikkinchi bot nusxasini sinov muhitida ishga tushirib, ommaviy yuborish locki faqat bitta nusxada olinganini tekshiring.
+- `POST_CHANNEL_ID` va `STORAGE_CHANNEL_ID` botga admin huquqi berilgan haqiqiy kanallar ekanini tekshiring.
+- Sinov to'lov cheki yuborib, barcha adminlarga xabar kelishini tekshiring; vaqtincha bloklangan test admin bilan retry holatini ham sinang.
+- `admin_payment_notifications` jadvalidagi `failed` yozuvlarni sababini aniqlamasdan o'chirmang.
