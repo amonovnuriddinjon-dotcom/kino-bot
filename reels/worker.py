@@ -121,7 +121,7 @@ def _commentary_preview(items: list[dict], job_id: int) -> str:
             f"<b>{index}.</b> <code>{int(item['boshi'])}–{int(item['oxiri'])} s</code> "
             f"{html.quote(str(item['matn']))}"
         )
-    result = "\\n".join(lines)
+    result = "\n".join(lines)
     return result[:3900]
 
 
