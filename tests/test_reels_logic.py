@@ -231,3 +231,118 @@ def test_commentary_voice_is_uzbek_sardor():
     from reels.tts import VOICE
 
     assert VOICE == "uz-UZ-SardorNeural"
+
+
+def test_clip_filter_has_no_drawtext_and_keeps_subtitles():
+    from pathlib import Path
+
+    from reels.render import build_clip_filter
+
+    graph = build_clip_filter(Path("/app/storage/kino-reels-job-1/reels-1.srt"))
+
+    assert "drawtext" not in graph
+    assert "KINO KODI" not in graph
+    assert "Kino kodi" not in graph
+    assert "boxblur=24:12" in graph
+    assert "overlay=(W-w)/2:(H-h)/2" in graph
+    assert "subtitles=filename='/app/storage/kino-reels-job-1/reels-1.srt'" in graph
+    assert "force_style='FontName=DejaVu Sans" in graph
+    assert graph.endswith("[v]")
+
+
+def test_escape_filter_path_escapes_special_characters():
+    from reels.render import escape_filter_path
+
+    escaped = escape_filter_path("/tmp/kino:reels/o'zbek,clip[1].srt")
+
+    assert escaped == r"/tmp/kino\:reels/o\'zbek\,clip\[1\].srt"
+
+
+def test_render_command_uses_escaped_filter_and_stable_times():
+    from pathlib import Path
+
+    from reels.render import build_clip_filter, build_render_command
+
+    graph = build_clip_filter(Path("/tmp/reels-1.srt"))
+    command = build_render_command(
+        Path("/tmp/source.mp4"), 144.757, 37.50999999999999, graph, Path("/tmp/reels-1.mp4")
+    )
+
+    assert command[command.index("-ss") + 1] == "144.757"
+    assert command[command.index("-t") + 1] == "37.510"
+    assert command[command.index("-filter_complex") + 1] == graph
+    assert "drawtext" not in graph
+
+
+def test_write_srt_keeps_uzbek_apostrophes(tmp_path):
+    from reels.render import write_srt
+
+    output = tmp_path / "clip.srt"
+    write_srt(
+        [{"start": 1.0, "end": 3.5, "text": "O'zbekcha: g'alaba va o'g'il o'qidi."}],
+        1.0,
+        4.0,
+        output,
+    )
+
+    text = output.read_text(encoding="utf-8")
+    assert "O'zbekcha: g'alaba va o'g'il o'qidi." in text
+    assert "00:00:00,000 --> 00:00:02,500" in text
+
+
+def test_ffmpeg_failure_includes_stderr_tail(monkeypatch):
+    from reels.render import run_ffmpeg
+
+    class FakeResult:
+        returncode = 234
+        stderr = (
+            b"[AVFilterGraph] No option name near ' 1:fontcolor=white'\n"
+            b"Error parsing global options: Invalid argument\n"
+        )
+
+    monkeypatch.setattr("reels.render.subprocess.run", lambda *args, **kwargs: FakeResult())
+
+    try:
+        run_ffmpeg(["ffmpeg", "-version"])
+        raise AssertionError("FFmpeg xatosi kutilgan edi")
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "234" in message
+        assert "No option name near" in message
+        assert "Invalid argument" in message
+
+
+def test_failed_job_keeps_downloaded_source_for_retry(tmp_path, monkeypatch):
+    from reels.worker import cleanup_job_work, job_work_dir
+
+    monkeypatch.chdir(tmp_path)
+    work = job_work_dir(7, "reels")
+    source = work / "source.mp4"
+    source.write_bytes(b"x" * 2048)
+    leftover = work / "reels-1.mp4"
+    leftover.write_bytes(b"clip")
+
+    cleanup_job_work(7, "reels", keep_source=True)
+
+    assert source.exists()
+    assert not leftover.exists()
+
+    cleanup_job_work(7, "reels")
+    assert not work.exists()
+
+
+def test_reusable_source_requires_readable_video(tmp_path, monkeypatch):
+    from reels.worker import source_is_reusable
+
+    missing = tmp_path / "missing.mp4"
+    tiny = tmp_path / "tiny.mp4"
+    tiny.write_bytes(b"abc")
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"x" * 2048)
+
+    monkeypatch.setattr("reels.worker.probe_duration", lambda path: 12.5)
+
+    assert source_is_reusable(missing) is False
+    assert source_is_reusable(tiny) is False
+    assert source_is_reusable(video) is True
+

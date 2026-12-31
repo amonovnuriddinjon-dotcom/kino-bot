@@ -3,6 +3,7 @@ import asyncio
 import subprocess
 from pathlib import Path
 
+from reels.render import run_ffmpeg
 from reels.tts import synthesize_commentary
 
 
@@ -16,7 +17,7 @@ def _duration(path: Path) -> float:
 
 
 def _run(command: list[str]) -> None:
-    subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    run_ffmpeg(command)
 
 
 async def render_commentary_video(video: Path, items: list[dict], output: Path,
