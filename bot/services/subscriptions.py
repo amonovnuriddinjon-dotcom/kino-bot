@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from aiogram import Bot
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from db.models import Subscription
+from db.models import Subscription, User
 
 log = logging.getLogger(__name__)
 PLANS = {"week": ("hafta", 20_000, timedelta(days=7)), "month": ("oy", 30_000, timedelta(days=30))}
@@ -22,6 +22,12 @@ async def grant_subscription(session: AsyncSession, user_id: int, plan: str, now
         raise ValueError("Noma'lum obuna tarifi")
     now = now or datetime.now(timezone.utc)
     turi, _, duration = PLANS[plan]
+    # Lock the user's stable row first. Locking only an existing subscription is
+    # insufficient when this user has no active subscription yet: two concurrent
+    # approvals could both observe no row and create overlapping subscriptions.
+    await session.execute(
+        select(User.telegram_id).where(User.telegram_id == user_id).with_for_update()
+    )
     result = await session.execute(select(Subscription).where(
         Subscription.user_id == user_id, Subscription.tugash > now
     ).order_by(Subscription.tugash.desc()).with_for_update().limit(1))
