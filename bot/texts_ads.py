@@ -13,7 +13,7 @@ CARD = (
     "Chek rasmini yoki PDF faylini yuboring. Bekor qilish: /cancel"
 )
 BAD_RECEIPT = "Chekni rasm yoki PDF formatida yuboring. Bekor qilish: /cancel"
-RECEIVED = "✅ Chekingiz adminga yuborildi. Tasdiqlangach, reklama jadvalga qo'yiladi."
+RECEIVED = "✅ Chekingiz qabul qilindi va adminlarga yetkazish navbatiga qo'shildi. Tasdiqlangach, reklama jadvalga qo'yiladi."
 NOT_READY = "Reklama xizmati hali sozlanmagan. Adminga murojaat qiling."
 REVIEW = "📣 <b>Yangi reklama to'lovi</b>\nTo'lov ID: <code>{id}</code>\nFoydalanuvchi: {user}\nSumma: <b>30 000 so'm</b>\nReklama namunasi yuqorida."
 APPROVED = "✅ Reklamangiz tasdiqlandi. Birinchi yuborish: {first}."
