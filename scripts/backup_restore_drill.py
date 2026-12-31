@@ -12,8 +12,6 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from bot.services.backup import pg_dump_arguments
-
 
 def _connection(database_url: str) -> tuple[list[str], dict[str, str], str]:
     parsed = urlparse(database_url)
@@ -61,8 +59,11 @@ def run_restore_drill(source_url: str, target_url: str, marker_key: str, marker_
 
     with tempfile.TemporaryDirectory(prefix="kino-restore-drill-") as temp_dir:
         dump_path = str(Path(temp_dir) / "restore-check.dump")
-        dump_args, dump_env = pg_dump_arguments(source_url, dump_path)
-        _run(dump_args, dump_env)
+        dump_args = [
+            "pg_dump", "--format=custom", "--no-owner", "--no-privileges",
+            *source_args, "--file", dump_path,
+        ]
+        _run(dump_args, source_env)
         if not Path(dump_path).is_file() or Path(dump_path).stat().st_size == 0:
             raise RuntimeError("Zaxira fayli bo'sh yoki yaratilmagan")
 
