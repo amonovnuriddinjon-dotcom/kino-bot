@@ -43,3 +43,13 @@ def test_legacy_postgres_url_is_converted_for_asyncpg():
 def test_already_async_database_url_is_not_changed():
     url = "postgresql+asyncpg://user:pass@db:5432/kino"
     assert make_settings(database_url=url).db_url == url
+
+
+def test_reels_auto_approve_defaults_to_true():
+    assert make_settings().reels_auto_approve is True
+
+
+def test_reels_auto_approve_can_be_disabled():
+    assert make_settings(reels_auto_approve="false").reels_auto_approve is False
+    assert make_settings(reels_auto_approve="0").reels_auto_approve is False
+    assert make_settings(reels_auto_approve="true").reels_auto_approve is True

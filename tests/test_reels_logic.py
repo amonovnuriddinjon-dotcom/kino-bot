@@ -620,3 +620,109 @@ def test_reusable_source_requires_readable_video(tmp_path, monkeypatch):
     assert source_is_reusable(tiny) is False
     assert source_is_reusable(video) is True
 
+
+class _FakeJob:
+    def __init__(self, job_id, turi, holat, payload):
+        self.id = job_id
+        self.turi = turi
+        self.holat = holat
+        self.payload = payload
+        self.attempts = 2
+        self.error_message = "eski"
+        self.worker_id = "worker-1"
+        self.locked_until = "lock"
+
+
+def test_apply_transcript_approval_matches_manual_handler():
+    from reels.worker import apply_transcript_approval
+
+    job = _FakeJob(4, "lavha", "waiting_approval", {"step": "awaiting_transcript_approval"})
+    apply_transcript_approval(job)
+
+    assert job.holat == "pending"
+    assert job.attempts == 0
+    assert job.payload == {"step": "full_transcribe"}
+    assert job.error_message is None
+    assert job.worker_id is None
+    assert job.locked_until is None
+
+
+def test_apply_commentary_approval_requires_script_and_sets_render_step():
+    from reels.worker import apply_commentary_approval
+
+    missing = _FakeJob(5, "sharh", "waiting_approval", {"step": "awaiting_commentary_approval"})
+    ready = _FakeJob(
+        6, "sharh", "waiting_approval",
+        {"step": "awaiting_commentary_approval", "commentary": [{"matn": "Sharh"}]},
+    )
+
+    assert apply_commentary_approval(missing) is False
+    assert missing.holat == "waiting_approval"
+    assert apply_commentary_approval(ready) is True
+    assert ready.holat == "pending"
+    assert ready.attempts == 0
+    assert ready.payload["step"] == "render_commentary"
+    assert ready.payload["commentary"] == [{"matn": "Sharh"}]
+
+
+def test_auto_advance_waiting_jobs_releases_stuck_approvals():
+    import asyncio
+
+    from reels.worker import auto_advance_waiting_jobs
+
+    lavha = _FakeJob(7, "lavha", "waiting_approval", {"step": "awaiting_transcript_approval"})
+    sharh = _FakeJob(
+        8, "sharh", "waiting_approval",
+        {"step": "awaiting_commentary_approval", "commentary": [{"matn": "Tayyor"}]},
+    )
+    broken = _FakeJob(9, "sharh", "waiting_approval", {"step": "awaiting_commentary_approval"})
+
+    class FakeResult:
+        def __init__(self, jobs):
+            self._jobs = jobs
+
+        def all(self):
+            return self._jobs
+
+    class FakeSession:
+        def __init__(self, jobs):
+            self.jobs = jobs
+            self.committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def scalars(self, query):
+            return FakeResult(self.jobs)
+
+        async def commit(self):
+            self.committed = True
+
+    session = FakeSession([lavha, sharh, broken])
+
+    class FakeSessionMaker:
+        def __call__(self):
+            return session
+
+    advanced = asyncio.run(auto_advance_waiting_jobs(FakeSessionMaker()))
+
+    assert advanced == 2
+    assert session.committed is True
+    assert lavha.holat == "pending"
+    assert lavha.payload == {"step": "full_transcribe"}
+    assert sharh.holat == "pending"
+    assert sharh.payload["step"] == "render_commentary"
+    assert broken.holat == "waiting_approval"
+
+
+def test_auto_preparing_status_is_one_line_without_transcript():
+    from bot.texts import REELS_AUTO_PREPARING
+
+    message = REELS_AUTO_PREPARING.format(title="Sinov kino")
+    assert message == "🎬 <b>Sinov kino</b> — lavhalar tayyorlanmoqda"
+    assert "\n" not in message
+    assert "Tarjima" not in message
+

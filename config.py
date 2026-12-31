@@ -32,6 +32,20 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    reels_auto_approve: bool = True
+
+    @field_validator("reels_auto_approve", mode="before")
+    @classmethod
+    def parse_reels_auto_approve(cls, value):
+        if value is None or value == "":
+            return True
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in {"1", "true", "yes", "on"}:
+                return True
+            if lowered in {"0", "false", "no", "off"}:
+                return False
+        return value
 
     @field_validator("admin_ids")
     @classmethod
