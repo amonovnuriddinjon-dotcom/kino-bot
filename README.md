@@ -103,7 +103,7 @@ Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
 
 ## 10-bosqich: yakuniy tekshiruv va tiklash sinovi
 
-- GitHub Actions unit testlardan tashqari PostgreSQL 16 bilan haqiqiy `pg_dump → pg_restore` sinovini ham bajaradi.
+- GitHub Actions unit testlardan tashqari PostgreSQL 18 bilan haqiqiy `pg_dump → pg_restore` sinovini ham bajaradi.
 - Tiklash faqat alohida `kino_restore_*` bazasiga amalga oshiriladi; manba baza o'zgartirilmaydi.
 - Tekshiruv jadvallar soni, Alembic versiyasi va nazorat ma'lumotining tiklanganini tasdiqlaydi.
 - Railway va VPS loglarini ko'rish, xatolarni aniqlash hamda nosozlikdan keyingi nazorat ro'yxati: [docs/OPERATIONS.md](docs/OPERATIONS.md).
