@@ -16,7 +16,7 @@ from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarku
 from cryptography.fernet import Fernet, InvalidToken
 from telethon import TelegramClient
 from telethon.sessions import StringSession
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from bot import texts
 from config import get_settings
@@ -129,6 +129,54 @@ def _commentary_preview(items: list[dict], job_id: int) -> str:
         lines.append(line)
         length += len(line) + 1
     return "\n".join(lines)
+
+
+def apply_transcript_approval(job: ReelsJob, *, processing: bool = False) -> None:
+    """approve_transcript bilan bir xil: to'liq transkripsiyaga o'tkazadi."""
+    job.holat = "processing" if processing else "pending"
+    job.attempts = 0
+    job.payload = {"step": "full_transcribe"}
+    job.error_message = None
+    if not processing:
+        job.worker_id = None
+        job.locked_until = None
+
+
+def apply_commentary_approval(job: ReelsJob, *, processing: bool = False) -> bool:
+    """commentary approve handler bilan bir xil: sharh renderiga o'tkazadi."""
+    payload = dict(job.payload or {})
+    if not payload.get("commentary"):
+        return False
+    payload["step"] = "render_commentary"
+    job.payload = payload
+    job.holat = "processing" if processing else "pending"
+    job.attempts = 0
+    job.error_message = None
+    if not processing:
+        job.worker_id = None
+        job.locked_until = None
+    return True
+
+
+async def auto_advance_waiting_jobs(sessionmaker) -> int:
+    """waiting_approval holatidagi vazifalarni avtomatik davom ettiradi."""
+    advanced = 0
+    async with sessionmaker() as session:
+        jobs = (await session.scalars(
+            select(ReelsJob).where(ReelsJob.holat == "waiting_approval")
+        )).all()
+        for job in jobs:
+            if job.turi == "lavha":
+                apply_transcript_approval(job)
+                advanced += 1
+            elif job.turi == "sharh" and apply_commentary_approval(job):
+                advanced += 1
+            else:
+                log.warning("Avtomatik tasdiqlab bo'lmadi: vazifa %s turi %s", job.id, job.turi)
+        await session.commit()
+    if advanced:
+        log.info("Avtomatik tasdiqlangan kutayotgan Reels vazifalari: %s", advanced)
+    return advanced
 
 
 async def _notify_admins(bot: Bot, admins: set[int], text: str, reply_markup=None) -> None:
@@ -336,14 +384,24 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
                 else:
                     transcript.segments = sample
                 job = await session.get(ReelsJob, job_id)
-                job.holat = "waiting_approval"
-                job.attempts = 0
-                job.payload = {"step": "awaiting_transcript_approval"}
-                job.worker_id = None
-                job.locked_until = None
+                if settings.reels_auto_approve:
+                    apply_transcript_approval(job, processing=True)
+                else:
+                    job.holat = "waiting_approval"
+                    job.attempts = 0
+                    job.payload = {"step": "awaiting_transcript_approval"}
+                    job.worker_id = None
+                    job.locked_until = None
                 await session.commit()
-            await _notify_admins(bot, settings.admins, _preview_text(sample), _approval_keyboard(job_id))
-            return
+            if settings.reels_auto_approve:
+                await _notify_admins(
+                    bot, settings.admins,
+                    texts.REELS_AUTO_PREPARING.format(title=html.quote(title)),
+                )
+                step = "full_transcribe"
+            else:
+                await _notify_admins(bot, settings.admins, _preview_text(sample), _approval_keyboard(job_id))
+                return
         if step == "full_transcribe":
             segments = await transcribe_to_uzbek(
                 video, work, settings.groq_api_key, settings.deepseek_api_key,
@@ -454,17 +512,28 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                     "step": "awaiting_commentary_approval",
                     "commentary": commentary,
                 }
-                job.holat = "waiting_approval"
-                job.attempts = 0
-                job.worker_id = None
-                job.locked_until = None
-                job.error_message = None
+                if settings.reels_auto_approve:
+                    apply_commentary_approval(job, processing=True)
+                else:
+                    job.holat = "waiting_approval"
+                    job.attempts = 0
+                    job.worker_id = None
+                    job.locked_until = None
+                    job.error_message = None
                 await session.commit()
-            await _notify_admins(
-                bot, settings.admins, _commentary_preview(commentary, job_id),
-                _commentary_keyboard(job_id),
-            )
-            return
+            if settings.reels_auto_approve:
+                await _notify_admins(
+                    bot, settings.admins,
+                    texts.REELS_AUTO_PREPARING.format(title=html.quote(title)),
+                )
+                payload = {**payload, "step": "render_commentary", "commentary": commentary}
+                step = "render_commentary"
+            else:
+                await _notify_admins(
+                    bot, settings.admins, _commentary_preview(commentary, job_id),
+                    _commentary_keyboard(job_id),
+                )
+                return
 
         if step != "render_commentary":
             raise RuntimeError(f"Noma'lum sharhli Reels bosqichi: {step}")
@@ -535,6 +604,8 @@ async def main():
         client = await telethon_client(sessionmaker, settings)
         worker_id = socket.gethostname()
         log.info("Reels worker ishga tushdi: %s", worker_id)
+        if settings.reels_auto_approve:
+            await auto_advance_waiting_jobs(sessionmaker)
         while True:
             job_id = await claim_next_job(sessionmaker, worker_id)
             if job_id is None:

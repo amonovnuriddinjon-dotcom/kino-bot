@@ -60,8 +60,8 @@ Worker alohida VPS'da ishlaydi; Telegram bot Railway'da qoladi. Ikkalasi bitta P
 1. Admin `/addmovie` orqali video fayl yoki huquqi bor video havolasini yuboradi.
 2. Video ombor kanalida saqlanadi yoki Worker `yt-dlp` orqali havoladan yuklaydi (playlist emas, 2 GB gacha).
 3. Worker Telethon orqali ombor kanalidan videoni yuklab oladi, FFmpeg bilan audioni 16 kHz mono FLAC qiladi.
-4. Avval faqat dastlabki 5 daqiqa Gemini (`GEMINI_API_KEY` bo'lsa, aks holda Groq Whisper `whisper-large-v3`) bilan matnga olinadi va DeepSeek orqali o'zbekchaga tarjima qilinadi. Namuna adminlarga yuboriladi.
-5. Admin tarjimani tasdiqlagach, Worker butun filmni transkripsiya va tarjima qiladi; so'ng sahna chegaralari va audio RMS cho'qqilarini tahlil qilib, 30–60 soniyalik 2 ta lavhani tanlaydi.
+4. Avval faqat dastlabki 5 daqiqa Gemini (`GEMINI_API_KEY` bo'lsa, aks holda Groq Whisper `whisper-large-v3`) bilan matnga olinadi va DeepSeek orqali o'zbekchaga tarjima qilinadi. `REELS_AUTO_APPROVE=true` (standart) bo'lsa, namuna admin tasdig'isiz davom etadi. `false` qilinsa, namuna adminlarga yuboriladi.
+5. Tarjima tasdiqlangach (avtomatik yoki admin), Worker butun filmni transkripsiya va tarjima qiladi; so'ng sahna chegaralari va audio RMS cho'qqilarini tahlil qilib, 30–60 soniyalik 2 ta lavhani tanlaydi.
 6. Har lavha avval manbadagi qora hoshiyalardan tozalanadi, so'ng kinoning o'z nisbati saqlanadi. Kenglik 1920 dan, landshaft balandligi 1080 dan oshmaydi; o'lchamlar juft. Subtitr va suv belgisi yozilmaydi. Tayyor videolar adminlarga yuboriladi. Kino kodini Instagram'da admin o'zi yozadi.
 
 Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang. DRM yoki boshqa himoyani aylanib o'tish amalga oshirilmaydi.
@@ -71,7 +71,7 @@ Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang
 - Ubuntu 22.04/24.04 yoki Docker.
 - Kamida 4 GB RAM, 10 GB bo'sh disk; tavsiya etilgan disk: 40 GB NVMe.
 - FFmpeg, Python 3.12 va loyiha `requirements.txt`.
-- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GEMINI_API_KEY` (yoki zaxira sifatida `GROQ_API_KEY`), `DEEPSEEK_API_KEY`.
+- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GEMINI_API_KEY` (yoki zaxira sifatida `GROQ_API_KEY`), `DEEPSEEK_API_KEY`. Ixtiyoriy: `REELS_AUTO_APPROVE` (standart `true`).
 - VPS Railway'dan tashqarida bo'lsa, `DATABASE_URL` uchun Railway PostgreSQL'ning tashqi/public ulanish manzilidan foydalaning. Ichki Railway host tashqi VPS'dan ochilmasligi mumkin.
 
 ### Ishga tushirish
@@ -84,7 +84,7 @@ python -m reels.worker
 
 Docker ishlatilsa, shu repodagi Dockerfile FFmpeg va PostgreSQL client'ni o'rnatadi; container start command sifatida `python -m reels.worker` belgilanadi. Bot Railway'da migratsiyani bajarganidan keyin Worker'ni ishga tushiring.
 
-Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions` jadvalida bot tokenidan hosil qilingan kalit bilan shifrlab saqlaydi. Shu sababli bazadagi zaxira nusxasida sessiya ochiq ko'rinishda bo'lmaydi. PostgreSQL ulanish ma'lumotlari ham maxfiy hisoblanadi. `/reels` oxirgi 10 ta vazifa holatini ko'rsatadi; tarjima namunasi admin tasdig'ini kutadi.
+Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions` jadvalida bot tokenidan hosil qilingan kalit bilan shifrlab saqlaydi. Shu sababli bazadagi zaxira nusxasida sessiya ochiq ko'rinishda bo'lmaydi. PostgreSQL ulanish ma'lumotlari ham maxfiy hisoblanadi. `/reels` oxirgi 10 ta vazifa holatini ko'rsatadi. `REELS_AUTO_APPROVE=false` bo'lsa, tarjima namunasi admin tasdig'ini kutadi.
 
 
 ## 9-bosqich: sharhli Reels
