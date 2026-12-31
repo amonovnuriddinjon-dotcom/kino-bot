@@ -69,7 +69,7 @@ def run_restore_drill(source_url: str, target_url: str, marker_key: str, marker_
         _run(["pg_restore", "--list", dump_path], source_env)
         _run([
             "pg_restore", "--exit-on-error", "--clean", "--if-exists",
-            "--no-owner", "--no-privileges", "--dbname=" + target_url,
+            "--no-owner", "--no-privileges", *target_args,
             dump_path,
         ], target_env)
 
