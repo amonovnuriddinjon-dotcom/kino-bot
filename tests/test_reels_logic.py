@@ -120,7 +120,7 @@ def test_refine_clips_rejects_mostly_narration():
         {"start": 10 + index * 5, "end": 14 + index * 5, "text": "Hikoya qiluvchi voqeani tushuntiradi."}
         for index in range(10)
     ]
-    with pytest.raises(ValueError, match="rivoyat"):
+    with pytest.raises(ValueError, match="Yaroqli lavha qolmadi"):
         refine_clips(
             [
                 {"boshi": 12, "oxiri": 48, "matn": "Rivoyat"},
@@ -129,6 +129,121 @@ def test_refine_clips_rejects_mostly_narration():
             segments,
             200,
         )
+
+
+def _long_dialogue_segments(duration: float = 240.0) -> list[dict]:
+    segments = []
+    cursor = 8.0
+    index = 1
+    while cursor + 4.0 < duration - 10:
+        segments.append({
+            "start": cursor,
+            "end": cursor + 4.0,
+            "text": f"Personajlar {index}-gapda bahslashadi va harakat qiladi.",
+        })
+        cursor += 5.0
+        index += 1
+    return segments
+
+
+@pytest.mark.parametrize("raw_clips", [
+    [{"boshi": 20, "oxiri": 40, "matn": "Qisqa"}, {"boshi": 90, "oxiri": 110, "matn": "Yana qisqa"}],
+    [{"boshi": 20, "oxiri": 95, "matn": "Uzun"}, {"boshi": 120, "oxiri": 195, "matn": "Yana uzun"}],
+    [{"boshi": 15, "oxiri": 135, "matn": "Juda uzun"}, {"boshi": 140, "oxiri": 200, "matn": "O'rtacha uzun"}],
+])
+def test_salvage_normalizes_out_of_range_deepseek_clips(raw_clips):
+    from reels.select_clips import salvage_clips
+
+    clips = salvage_clips(raw_clips, _long_dialogue_segments(), 240)
+
+    assert clips
+    for clip in clips:
+        length = clip["oxiri"] - clip["boshi"]
+        assert 30 <= length <= 60
+        assert clip["boshi"] >= 240 * 0.03
+        assert clip["oxiri"] <= 240 * 0.92
+    if len(clips) == 2:
+        assert clips[0]["oxiri"] <= clips[1]["boshi"]
+
+
+def test_choose_clips_accepts_out_of_range_deepseek_output(monkeypatch):
+    import json
+
+    from reels import select_clips
+
+    class FakeMessage:
+        content = json.dumps([
+            {"boshi": 20, "oxiri": 40, "matn": "20 soniyalik taklif"},
+            {"boshi": 100, "oxiri": 220, "matn": "120 soniyalik taklif"},
+        ])
+
+    class FakeChoice:
+        message = FakeMessage()
+
+    class FakeResponse:
+        choices = [FakeChoice()]
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            return FakeResponse()
+
+    class FakeChat:
+        completions = FakeCompletions()
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.chat = FakeChat()
+
+    monkeypatch.setattr(select_clips, "OpenAI", FakeClient)
+    clips = select_clips.choose_clips(
+        _long_dialogue_segments(), [20.0, 80.0, 140.0], [25.0, 110.0, 150.0],
+        240, "test-key",
+    )
+
+    assert clips
+    for clip in clips:
+        assert 30 <= clip["oxiri"] - clip["boshi"] <= 60
+
+
+def test_choose_clips_retries_with_error_and_falls_back(monkeypatch):
+    from reels import select_clips
+
+    prompts = []
+
+    class FakeMessage:
+        content = "not-json"
+
+    class FakeChoice:
+        message = FakeMessage()
+
+    class FakeResponse:
+        choices = [FakeChoice()]
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            prompts.append(kwargs["messages"][1]["content"])
+            return FakeResponse()
+
+    class FakeChat:
+        completions = FakeCompletions()
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.chat = FakeChat()
+
+    monkeypatch.setattr(select_clips, "OpenAI", FakeClient)
+    clips = select_clips.choose_clips(
+        _long_dialogue_segments(), [30.0, 90.0, 150.0], [40.0, 100.0, 160.0],
+        240, "test-key",
+    )
+
+    assert len(prompts) == 3
+    assert "Oldingi javob yaroqsiz edi" in prompts[1]
+    assert "Ruxsat etilgan oraliq" in prompts[1]
+    assert clips
+    for clip in clips:
+        assert 30 <= clip["oxiri"] - clip["boshi"] <= 60
+        assert "Zaxira tanlov" in clip["matn"]
 
 
 def test_telethon_session_is_encrypted_at_rest():
