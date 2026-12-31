@@ -116,6 +116,64 @@ async def _download_from_storage(client, storage_channel_id: int, message_id: in
     return Path(result)
 
 
+async def _deliver_clip_to_admins(
+    job_id: int,
+    sessionmaker,
+    bot: Bot,
+    admin_ids: set[int],
+    clip_index: int,
+    output: Path,
+    caption: str,
+) -> None:
+    """Har bir lavha barcha adminlarga yetganini DB'da qayd etib boradi.
+
+    Qisman muvaffaqiyat bo'lsa, keyingi urinishda avval olgan adminlarga
+    videoni takror yubormaydi; faqat yetmagan adminlarga qayta urinadi.
+    """
+    recipients = sorted({int(admin_id) for admin_id in admin_ids})
+    if not recipients:
+        raise RuntimeError("Reels videolarini yuborish uchun ADMIN_IDS sozlanmagan.")
+
+    async with sessionmaker() as session:
+        job = await session.get(ReelsJob, job_id)
+        if job is None:
+            raise RuntimeError(f"Reels vazifasi topilmadi: {job_id}")
+        payload = dict(job.payload or {})
+        deliveries = dict(payload.get("deliveries") or {})
+        clip_key = str(clip_index)
+        delivered = {int(value) for value in deliveries.get(clip_key, [])}
+        failures = []
+
+        for admin_id in recipients:
+            if admin_id in delivered:
+                continue
+            try:
+                await bot.send_video(
+                    admin_id,
+                    FSInputFile(str(output)),
+                    caption=caption,
+                    supports_streaming=True,
+                )
+            except Exception as exc:
+                log.exception("Tayyor Reels %s-adminga yuborilmadi: %s", clip_index, admin_id)
+                failures.append(f"{admin_id}: {type(exc).__name__}: {exc}")
+                continue
+
+            delivered.add(admin_id)
+            deliveries[clip_key] = sorted(delivered)
+            payload["deliveries"] = deliveries
+            job.payload = payload
+            await session.commit()
+
+        missing = sorted(set(recipients) - delivered)
+        if missing:
+            details = "; ".join(failures)
+            raise RuntimeError(
+                f"Reels {clip_index}-lavhasi barcha adminlarga yuborilmadi. "
+                f"Yetmagan adminlar: {missing}. Xatolar: {details[:1200]}"
+            )
+
+
 async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
     async with sessionmaker() as session:
         job = await session.get(ReelsJob, job_id)
@@ -247,11 +305,9 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
                 title=html.quote(title), index=index, code=code,
                 seconds=int(clip["oxiri"] - clip["boshi"]),
             )
-            for admin_id in settings.admins:
-                try:
-                    await bot.send_video(admin_id, FSInputFile(str(output)), caption=caption, supports_streaming=True)
-                except Exception:
-                    log.exception("Tayyor Reels adminga yuborilmadi: %s", admin_id)
+            await _deliver_clip_to_admins(
+                job_id, sessionmaker, bot, settings.admins, index, output, caption
+            )
         async with sessionmaker() as session:
             job = await session.get(ReelsJob, job_id)
             job.holat = "completed"
