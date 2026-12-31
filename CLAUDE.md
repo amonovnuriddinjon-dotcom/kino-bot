@@ -212,7 +212,7 @@ GROQ_API_KEY
 - [x] 7. Yordam, /stats, /sendusers, kunlik zaxira. Tayyor: zaxira fayli adminga keladi.
 - [x] 8. Worker: matn olish, 1 va 2-reels, /reels, link orqali yuklash.
       Tayyor: kino qo'shilgach 2 ta reels keladi.
-- [ ] 9. Sharhli reels. Tayyor: matn tasdiqlangach video keladi.
+- [x] 9. Sharhli reels. Tayyor: matn tasdiqlangach video keladi.
 - [ ] 10. Yakuniy tekshiruv: zaxiradan tiklash sinovi, loglar, xato holatlari.
 
 ## 13. Keyinroq (hozir qurilmaydi)
