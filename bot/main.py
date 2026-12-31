@@ -39,12 +39,12 @@ async def on_error(event: ErrorEvent, bot: Bot):
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = get_settings()
-    engine = create_engine(settings.db_url)
-    sessionmaker = make_sessionmaker(settings.db_url, engine=engine)
-    bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     if not settings.redis_url.strip():
         raise RuntimeError("REDIS_URL sozlanmagan. FSM ma'lumotlari yo'qolmasligi uchun Railway Redis ulang.")
     storage = RedisStorage.from_url(settings.redis_url)
+    engine = create_engine(settings.db_url)
+    sessionmaker = make_sessionmaker(settings.db_url, engine=engine)
+    bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher(storage=storage)
     dp.message.outer_middleware(ThrottleMiddleware())
     dp.message.outer_middleware(ResetFlowMiddleware())
@@ -62,6 +62,8 @@ async def main():
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         log.info("PostgreSQL bilan aloqa muvaffaqiyatli")
+        await storage.redis.ping()
+        log.info("Redis FSM ombori bilan aloqa muvaffaqiyatli")
         await check_channel_permissions(bot, settings)
         await bot.delete_webhook()
         log.info("Bot ishga tushdi")
