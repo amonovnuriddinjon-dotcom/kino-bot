@@ -213,7 +213,7 @@ GROQ_API_KEY
 - [x] 8. Worker: matn olish, 1 va 2-reels, /reels, link orqali yuklash.
       Tayyor: kino qo'shilgach 2 ta reels keladi.
 - [x] 9. Sharhli reels. Tayyor: matn tasdiqlangach video keladi.
-- [ ] 10. Yakuniy tekshiruv: zaxiradan tiklash sinovi, loglar, xato holatlari.
+- [x] 10. Yakuniy tekshiruv: zaxiradan tiklash sinovi, loglar, xato holatlari.
 
 ## 13. Keyinroq (hozir qurilmaydi)
 /editmovie, /ban, /unban, /maintenance
