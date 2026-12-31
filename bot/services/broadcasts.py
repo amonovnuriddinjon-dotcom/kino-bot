@@ -170,13 +170,15 @@ async def acquire_broadcast_lock(connection) -> bool:
 
 
 async def broadcast_loop(bot: Bot, sessionmaker) -> None:
-    # Session-level lock butun yuborish davomida bitta PostgreSQL connectionda ushlanadi.
-    # Jarayon o'lsa yoki connection uzilsa, PostgreSQL lockni avtomatik bo'shatadi.
-    async with sessionmaker() as lock_session:
-        connection = await lock_session.connection()
+    # Alohida engine connection session-level lockni butun yuborish davomida ushlab turadi.
+    # Connection uzilsa, PostgreSQL lockni avtomatik bo'shatadi.
+    engine = sessionmaker.kw.get("bind")
+    if engine is None:
+        raise RuntimeError("Broadcast lock uchun SQLAlchemy engine topilmadi")
+    async with engine.connect() as connection:
         while True:
             acquired = await acquire_broadcast_lock(connection)
-            await lock_session.commit()
+            await connection.commit()
             if acquired:
                 break
             log.warning("Boshqa bot nusxasi ommaviy yuborishni bajaryapti; kutilyapti")
@@ -198,4 +200,4 @@ async def broadcast_loop(bot: Bot, sessionmaker) -> None:
             await connection.execute(
                 text("SELECT pg_advisory_unlock(:key)"), {"key": BROADCAST_LOCK_KEY}
             )
-            await lock_session.commit()
+            await connection.commit()
