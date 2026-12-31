@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     card_holder: str = ""
     post_channel_id: int | None = None
     storage_channel_id: int | None = None
+    redis_url: str = ""
 
     api_id: int | None = None
     api_hash: str = ""
