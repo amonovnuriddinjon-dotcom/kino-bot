@@ -85,3 +85,17 @@ python -m reels.worker
 Docker ishlatilsa, shu repodagi Dockerfile FFmpeg va PostgreSQL client'ni o'rnatadi; container start command sifatida `python -m reels.worker` belgilanadi. Bot Railway'da migratsiyani bajarganidan keyin Worker'ni ishga tushiring.
 
 Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions` jadvalida bot tokenidan hosil qilingan kalit bilan shifrlab saqlaydi. Shu sababli bazadagi zaxira nusxasida sessiya ochiq ko'rinishda bo'lmaydi. PostgreSQL ulanish ma'lumotlari ham maxfiy hisoblanadi. `/reels` oxirgi 10 ta vazifa holatini ko'rsatadi; tarjima namunasi admin tasdig'ini kutadi.
+
+
+## 9-bosqich: sharhli Reels
+
+Admin /addcommentary KINO_KODI buyrug'i bilan omborda mavjud faol kino uchun sharhli Reels vazifasini yaratadi.
+
+1. Worker mavjud o'zbekcha transkriptni ishlatadi; topilmasa to'liq transkripsiya va tarjima qiladi.
+2. DeepSeek transkriptga asoslanib, voqealar tartibida 90–120 soniyaga mo'ljallangan sharh ssenariysini yozadi. Yakuniy sirni ochish va transkriptda yo'q voqealarni to'qish taqiqlanadi.
+3. Ssenariy adminlarga vaqt belgilari va bo'lak raqamlari bilan yuboriladi. Admin tasdiqlashi, `3: yangi matn` shaklida bo'lakni tahrirlashi, qayta yozdirishi, syujet izohi qo'shishi yoki bekor qilishi mumkin.
+4. Tasdiqlangan matn Edge TTS `uz-UZ-SardorNeural` ovoziga aylantiriladi.
+5. FFmpeg kinodan tegishli lavhalarni qora 1080×1920 fon markaziga joylaydi; asl kino ovozi ishlatilmaydi, faqat sharhlovchi ovozi eshitiladi.
+6. Video 90–120 soniya oralig'ida bo'lishi va 50 MB Telegram limitidan past bo'lishi tekshiriladi; tayyor video adminlarga yuboriladi.
+
+Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
