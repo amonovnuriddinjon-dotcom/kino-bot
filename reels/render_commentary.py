@@ -79,4 +79,6 @@ async def render_commentary_video(video: Path, items: list[dict], output: Path,
         ])
         output.unlink(missing_ok=True)
         smaller.replace(output)
+        if output.stat().st_size > 49 * 1024 * 1024:
+            raise RuntimeError("Sharhli Reels 50 MB limitidan kichik qilib siqilmadi.")
     return output
