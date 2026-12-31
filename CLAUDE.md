@@ -214,7 +214,7 @@ GROQ_API_KEY
       Tayyor: kino qo'shilgach 2 ta reels keladi.
 - [x] 9. Sharhli reels. Tayyor: matn tasdiqlangach video keladi.
 - [x] 10. Yakuniy tekshiruv: zaxiradan tiklash sinovi, loglar, xato holatlari.
-- [ ] 11. Ishonchlilik: ommaviy yuborish locki, fon vazifalari nazorati, kanal huquqlari, Redis FSM, chek xabarlari navbati va regressiya testlari.
+- [x] 11. Ishonchlilik: ommaviy yuborish locki, fon vazifalari nazorati, kanal huquqlari, Redis FSM, chek xabarlari navbati va regressiya testlari.
 
 ## 13. Keyinroq (hozir qurilmaydi)
 /editmovie, /ban, /unban, /maintenance
