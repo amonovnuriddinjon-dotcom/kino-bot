@@ -62,7 +62,7 @@ Worker alohida VPS'da ishlaydi; Telegram bot Railway'da qoladi. Ikkalasi bitta P
 3. Worker Telethon orqali ombor kanalidan videoni yuklab oladi, FFmpeg bilan audioni 16 kHz mono FLAC qiladi.
 4. Avval faqat dastlabki 5 daqiqa Gemini (`GEMINI_API_KEY` bo'lsa, aks holda Groq Whisper `whisper-large-v3`) bilan matnga olinadi va DeepSeek orqali o'zbekchaga tarjima qilinadi. Namuna adminlarga yuboriladi.
 5. Admin tarjimani tasdiqlagach, Worker butun filmni transkripsiya va tarjima qiladi; so'ng sahna chegaralari va audio RMS cho'qqilarini tahlil qilib, 30–60 soniyalik 2 ta lavhani tanlaydi.
-6. Har lavha avval manbadagi qora hoshiyalardan tozalanadi, so'ng 1080×1920 vertikal kadrni to'liq to'ldiradi (chap/o'ng tomonlari markazdan kesiladi). Subtitr va suv belgisi yozilmaydi. Tayyor videolar adminlarga yuboriladi. Kino kodini Instagram'da admin o'zi yozadi.
+6. Har lavha avval manbadagi qora hoshiyalardan tozalanadi, so'ng kinoning o'z nisbati saqlanadi. Kenglik 1920 dan, landshaft balandligi 1080 dan oshmaydi; o'lchamlar juft. Subtitr va suv belgisi yozilmaydi. Tayyor videolar adminlarga yuboriladi. Kino kodini Instagram'da admin o'zi yozadi.
 
 Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang. DRM yoki boshqa himoyani aylanib o'tish amalga oshirilmaydi.
 

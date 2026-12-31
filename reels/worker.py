@@ -376,6 +376,10 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
             settings.deepseek_api_key, settings.deepseek_model,
         )
         for index, clip in enumerate(clips, 1):
+            log.info(
+                "Reels %s-lavha: %.1f–%.1f s. Sabab: %s",
+                index, clip["boshi"], clip["oxiri"], clip.get("matn") or "Sabab yozilmagan",
+            )
             output = work / f"reels-{index}.mp4"
             await asyncio.to_thread(render_clip, video, segments, clip, output, code)
             caption = texts.REELS_CLIP_CAPTION.format(
