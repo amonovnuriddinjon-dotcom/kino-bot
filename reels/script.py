@@ -44,7 +44,7 @@ def generate_commentary(segments: list[dict], duration: float, api_key: str,
             "transkriptdagi tegishli voqea uchun aniq vaqt oralig'ini ko'rsat. Ovoz uchun tabiiy, "
             "jonli, qiziqarli, ammo ortiqcha mubolag'asiz matn yoz. Jami 190–330 so'z bo'lsin. "
             "8–24 ta bo'lak qaytar. Har bir bo'lakning boshi/oxiri soniyalarda va matni bo'lsin. "
-            "Faqat JSON: {\\"segments\\":[{\\"boshi\\":1.0,\\"oxiri\\":8.0,\\"matn\\":\\"...\\"}]}. "
+            "Faqat JSON obyekt qaytar: unda segments nomli massiv, har elementda boshi, oxiri va matn maydoni bo'lsin. "
             f"Video davomiyligi: {duration:.2f} soniya. "
             f"Admin bergan syujet izohi (faqat transkript tasdiqlasa ishlat): {plot_context[:3000]}. "
             f"Transkript: {transcript[:24000]}"
