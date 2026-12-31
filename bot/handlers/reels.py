@@ -105,12 +105,18 @@ def _commentary_preview(items: list[dict], job_id: int) -> str:
         "Tahrirlash uchun bo'lak raqamini va yangi matnni yuboring.",
         "",
     ]
+    length = sum(len(line) + 1 for line in lines)
     for index, item in enumerate(items, 1):
-        lines.append(
+        line = (
             f"<b>{index}.</b> <code>{int(item['boshi'])}–{int(item['oxiri'])} s</code> "
             f"{html.quote(str(item['matn']))}"
         )
-    return "\n".join(lines)[:3900]
+        if length + len(line) + 1 > 3800:
+            lines.append("<i>Qolgan matn qisqartirildi.</i>")
+            break
+        lines.append(line)
+        length += len(line) + 1
+    return "\n".join(lines)
 
 
 def _commentary_keyboard(job_id: int):
