@@ -93,3 +93,11 @@ REELS_STATUS = {
 REELS_KINDS = {"yuklash": "Havoladan yuklash", "lavha": "2 ta Reels", "sharh": "Sharhli video"}
 
 REELS_POST_FAILED = "⚠️ Kino yuklandi, lekin kanalga post chiqarishda xato yuz berdi. Reels tayyorlash davom etadi."
+
+# 9-bosqich: sharhli Reels
+REELS_COMMENTARY_CAPTION = "🎙 <b>{title}</b> — sharhli Reels\\n🔢 Kino kodi: <code>{code}</code>"
+REELS_COMMENTARY_COMPLETED = "✅ <b>{title}</b> uchun sharhli Reels tayyor. Kino kodi: {code}"
+REELS_COMMENTARY_QUEUED = "🎙 Sharhli Reels navbatga qo'shildi. Vazifa: #{job_id}"
+REELS_COMMENTARY_PREVIEW_TITLE = "🎙 Sharhli Reels ssenariysi"
+REELS_COMMENTARY_APPROVED = "Sharh tasdiqlandi, video tayyorlanmoqda."
+REELS_COMMENTARY_FAILED = "Sharhli Reels tayyorlashda xato yuz berdi."
