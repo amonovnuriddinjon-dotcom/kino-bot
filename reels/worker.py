@@ -284,6 +284,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
             sample = await transcribe_to_uzbek(
                 video, work, settings.groq_api_key, settings.deepseek_api_key,
                 settings.deepseek_model, max_seconds=300,
+                gemini_key=settings.gemini_api_key, gemini_model=settings.gemini_model,
             )
             async with sessionmaker() as session:
                 transcript = await session.get(Transcript, code)
@@ -304,6 +305,7 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
             segments = await transcribe_to_uzbek(
                 video, work, settings.groq_api_key, settings.deepseek_api_key,
                 settings.deepseek_model,
+                gemini_key=settings.gemini_api_key, gemini_model=settings.gemini_model,
             )
             async with sessionmaker() as session:
                 transcript = await session.get(Transcript, code)
@@ -377,6 +379,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                 segments = await transcribe_to_uzbek(
                     video, work, settings.groq_api_key, settings.deepseek_api_key,
                     settings.deepseek_model,
+                    gemini_key=settings.gemini_api_key, gemini_model=settings.gemini_model,
                 )
                 async with sessionmaker() as session:
                     transcript = await session.get(Transcript, code)
@@ -509,3 +512,6 @@ async def main():
         await bot.session.close()
         await engine.dispose()
 
+
+if __name__ == "__main__":
+    asyncio.run(main())

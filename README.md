@@ -60,7 +60,7 @@ Worker alohida VPS'da ishlaydi; Telegram bot Railway'da qoladi. Ikkalasi bitta P
 1. Admin `/addmovie` orqali video fayl yoki huquqi bor video havolasini yuboradi.
 2. Video ombor kanalida saqlanadi yoki Worker `yt-dlp` orqali havoladan yuklaydi (playlist emas, 2 GB gacha).
 3. Worker Telethon orqali ombor kanalidan videoni yuklab oladi, FFmpeg bilan audioni 16 kHz mono FLAC qiladi.
-4. Avval faqat dastlabki 5 daqiqa Groq Whisper `whisper-large-v3` bilan matnga olinadi va DeepSeek orqali o'zbekchaga tarjima qilinadi. Namuna adminlarga yuboriladi.
+4. Avval faqat dastlabki 5 daqiqa Gemini (`GEMINI_API_KEY` bo'lsa, aks holda Groq Whisper `whisper-large-v3`) bilan matnga olinadi va DeepSeek orqali o'zbekchaga tarjima qilinadi. Namuna adminlarga yuboriladi.
 5. Admin tarjimani tasdiqlagach, Worker butun filmni transkripsiya va tarjima qiladi; so'ng sahna chegaralari va audio RMS cho'qqilarini tahlil qilib, 30–60 soniyalik 2 ta lavhani tanlaydi.
 6. Har lavha 1080×1920 formatda, xira fon, o'zbekcha subtitr va kino kodi suv belgisi bilan render qilinadi. Yakunida kino kodi ko'rsatiladi va tayyor videolar adminlarga yuboriladi.
 
@@ -71,7 +71,7 @@ Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang
 - Ubuntu 22.04/24.04 yoki Docker.
 - Kamida 4 GB RAM, 10 GB bo'sh disk; tavsiya etilgan disk: 40 GB NVMe.
 - FFmpeg, Python 3.12 va loyiha `requirements.txt`.
-- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY`.
+- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GEMINI_API_KEY` (yoki zaxira sifatida `GROQ_API_KEY`), `DEEPSEEK_API_KEY`.
 - VPS Railway'dan tashqarida bo'lsa, `DATABASE_URL` uchun Railway PostgreSQL'ning tashqi/public ulanish manzilidan foydalaning. Ichki Railway host tashqi VPS'dan ochilmasligi mumkin.
 
 ### Ishga tushirish
