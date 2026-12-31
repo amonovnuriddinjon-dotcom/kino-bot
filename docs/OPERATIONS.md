@@ -7,7 +7,7 @@ Bu qo'llanma 10-bosqich uchun: loglarni ko'rish, zaxirani tiklashni mashq qilish
 Har bir push yoki Pull Request'da quyidagilar bajariladi:
 
 1. Python unit testlari.
-2. PostgreSQL 16 sinov bazasiga Alembic migratsiyalari.
+2. PostgreSQL 18 sinov bazasiga Alembic migratsiyalari.
 3. Nazorat qatori `settings` jadvaliga yoziladi.
 4. `pg_dump` bilan custom-format zaxira olinadi.
 5. Zaxira alohida `kino_restore_test` bazasiga `pg_restore` bilan tiklanadi.
