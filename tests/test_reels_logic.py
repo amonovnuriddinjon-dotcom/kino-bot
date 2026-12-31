@@ -173,7 +173,7 @@ def test_reels_delivery_requires_at_least_one_admin():
 
 
 def _valid_commentary_items():
-    sentence = "Bu voqea qahramonning hayotini o'zgartiradi va keyingi qaroriga kuchli ta'sir ko'rsatadi."
+    sentence = "Bu voqea qahramonning hayotini o'zgartiradi va keyingi qaroriga kuchli ta'sir ko'rsatadi, chunki u kutilmagan sinovga duch kelib, muhim tanlov qilishga majbur bo'ladi."
     return [
         {"boshi": index * 12, "oxiri": index * 12 + 8, "matn": sentence}
         for index in range(10)
