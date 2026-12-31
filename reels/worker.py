@@ -369,7 +369,11 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
         duration = await asyncio.to_thread(probe_duration, video)
 
         if step in {"draft", "rewrite"}:
-            if transcript is None:
+            stored_segments = list(transcript.segments or []) if transcript else []
+            last_timestamp = float(stored_segments[-1].get("end", 0)) if stored_segments else 0.0
+            # Old 5-minute approval preview is not a complete transcript; obtain the full movie text.
+            needs_full_transcript = not stored_segments or last_timestamp < duration * 0.7
+            if needs_full_transcript:
                 segments = await transcribe_to_uzbek(
                     video, work, settings.groq_api_key, settings.deepseek_api_key,
                     settings.deepseek_model,
@@ -382,7 +386,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                         transcript.segments = segments
                     await session.commit()
             else:
-                segments = transcript.segments
+                segments = stored_segments
             commentary = await asyncio.to_thread(
                 generate_commentary, segments, duration, settings.deepseek_api_key,
                 settings.deepseek_model, str(payload.get("plot_context", "")),
