@@ -28,6 +28,8 @@ from reels.queue import claim_next_job, extend_lease, fail_or_retry
 from reels.render import render_clip
 from reels.select_clips import choose_clips
 from reels.transcribe import transcribe_to_uzbek
+from reels.script import generate_commentary
+from reels.render_commentary import render_commentary_video
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("reels.worker")
@@ -96,6 +98,31 @@ def _approval_keyboard(job_id: int) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="✅ Tarjima yaxshi — davom etish", callback_data=f"reels:approve:{job_id}")],
         [InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"reels:reject:{job_id}")],
     ])
+
+
+def _commentary_keyboard(job_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Sharhni tasdiqlash", callback_data=f"reels:commentary:approve:{job_id}")],
+        [InlineKeyboardButton(text="✏️ Matnni tahrirlash", callback_data=f"reels:commentary:edit:{job_id}")],
+        [InlineKeyboardButton(text="🔄 Qayta yozish", callback_data=f"reels:commentary:rewrite:{job_id}")],
+        [InlineKeyboardButton(text="📝 Syujet qo'shish", callback_data=f"reels:commentary:plot:{job_id}")],
+        [InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"reels:commentary:reject:{job_id}")],
+    ])
+
+
+def _commentary_preview(items: list[dict], job_id: int) -> str:
+    lines = [
+        f"🎙 <b>Sharhli Reels ssenariysi — vazifa #{job_id}</b>",
+        "Ko'rib chiqing. Tahrirlash uchun bo'lak raqamini va yangi matnni yuboring.",
+        "",
+    ]
+    for index, item in enumerate(items, 1):
+        lines.append(
+            f"<b>{index}.</b> <code>{int(item['boshi'])}–{int(item['oxiri'])} s</code> "
+            f"{html.quote(str(item['matn']))}"
+        )
+    result = "\\n".join(lines)
+    return result[:3900]
 
 
 async def _notify_admins(bot: Bot, admins: set[int], text: str, reply_markup=None) -> None:
@@ -318,6 +345,86 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
         await _notify_admins(bot, settings.admins, texts.REELS_JOB_COMPLETED.format(title=html.quote(title), code=code))
 
 
+async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
+    async with sessionmaker() as session:
+        job = await session.get(ReelsJob, job_id)
+        if job is None:
+            raise RuntimeError(f"Reels vazifasi topilmadi: {job_id}")
+        movie = await session.get(Movie, job.movie_id)
+        payload = dict(job.payload or {})
+        step = payload.get("step", "draft")
+        code, title, message_id = movie.kod, movie.nom, movie.ombor_msg_id
+        transcript = await session.get(Transcript, code)
+
+    storage_root = Path("storage")
+    storage_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="kino-commentary-", dir=storage_root) as temp:
+        work = Path(temp)
+        video = await _download_from_storage(client, settings.storage_channel_id, message_id, work / "source.mp4")
+        duration = await asyncio.to_thread(probe_duration, video)
+
+        if step in {"draft", "rewrite"}:
+            if transcript is None:
+                segments = await transcribe_to_uzbek(
+                    video, work, settings.groq_api_key, settings.deepseek_api_key,
+                    settings.deepseek_model,
+                )
+                async with sessionmaker() as session:
+                    transcript = await session.get(Transcript, code)
+                    if transcript is None:
+                        session.add(Transcript(movie_id=code, segments=segments))
+                    else:
+                        transcript.segments = segments
+                    await session.commit()
+            else:
+                segments = transcript.segments
+            commentary = await asyncio.to_thread(
+                generate_commentary, segments, duration, settings.deepseek_api_key,
+                settings.deepseek_model, str(payload.get("plot_context", "")),
+            )
+            async with sessionmaker() as session:
+                job = await session.get(ReelsJob, job_id)
+                job.payload = {
+                    **payload,
+                    "step": "awaiting_commentary_approval",
+                    "commentary": commentary,
+                }
+                job.holat = "waiting_approval"
+                job.attempts = 0
+                job.worker_id = None
+                job.locked_until = None
+                job.error_message = None
+                await session.commit()
+            await _notify_admins(
+                bot, settings.admins, _commentary_preview(commentary, job_id),
+                _commentary_keyboard(job_id),
+            )
+            return
+
+        if step != "render_commentary":
+            raise RuntimeError(f"Noma'lum sharhli Reels bosqichi: {step}")
+        commentary = payload.get("commentary") or []
+        output = work / f"commentary-{code}.mp4"
+        await render_commentary_video(video, commentary, output, code, work)
+        caption = texts.REELS_COMMENTARY_CAPTION.format(
+            title=html.quote(title), code=code, seconds=90,
+        )
+        await _deliver_clip_to_admins(
+            job_id, sessionmaker, bot, settings.admins, 3, output, caption
+        )
+        async with sessionmaker() as session:
+            job = await session.get(ReelsJob, job_id)
+            job.holat = "completed"
+            job.completed_at = datetime.now(timezone.utc)
+            job.worker_id = None
+            job.locked_until = None
+            await session.commit()
+        await _notify_admins(
+            bot, settings.admins,
+            texts.REELS_COMMENTARY_COMPLETED.format(title=html.quote(title), code=code),
+        )
+
+
 async def process_job(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
     async with sessionmaker() as session:
         job = await session.get(ReelsJob, job_id)
@@ -326,6 +433,8 @@ async def process_job(job_id: int, sessionmaker, client, settings, bot: Bot) -> 
         await _process_download(job_id, sessionmaker, client, settings, bot)
     elif kind == "lavha":
         await _process_reels(job_id, sessionmaker, client, settings, bot)
+    elif kind == "sharh":
+        await _process_commentary(job_id, sessionmaker, client, settings, bot)
     else:
         raise RuntimeError(f"Noma'lum Reels vazifa turi: {kind}")
 
