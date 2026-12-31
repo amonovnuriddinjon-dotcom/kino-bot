@@ -64,7 +64,7 @@ async def render_commentary_video(video: Path, items: list[dict], output: Path,
         )
     concat_file = work / "commentary-concat.txt"
     concat_file.write_text(
-        "".join(f"file '{part.name}'\n" for part in parts), encoding="utf-8"
+        "".join(f"file '{part.resolve().as_posix()}'\n" for part in parts), encoding="utf-8"
     )
     await asyncio.to_thread(_run, [
         "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
