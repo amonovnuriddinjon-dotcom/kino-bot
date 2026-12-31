@@ -12,6 +12,7 @@ from bot.keyboards.channels import channel_admin_review, channel_payment_admin, 
 from bot.keyboards.payments import payment_review
 from bot.services.paid_channels import CHANNEL_DAYS, CHANNEL_PRICE, expire_old_reservations, reserve_slot, slot_status
 from bot.services.channels import clear_all_membership_cache
+from bot.services.payment_notifications import enqueue_payment_notifications
 from bot.states.channels import ChannelPurchase
 from config import get_settings
 from db.models import Channel, ChannelRequest, Payment, User
@@ -202,20 +203,9 @@ async def save_channel_receipt(message: Message, state: FSMContext, session: Asy
     request.holat = "kutilmoqda"
     request.reserved_until = None
     session.add(payment)
+    await session.flush()
+    enqueue_payment_notifications(session, payment, get_settings().admins)
     await session.commit()
-    user = await session.get(User, message.from_user.id)
-    user_name = html.quote(user.ism if user else message.from_user.full_name)
-    caption = texts.CHANNEL_PAYMENT_REVIEW.format(
-        id=payment.id, user=f"<a href='tg://user?id={message.from_user.id}'>{user_name}</a>",
-        name=html.quote(request.nom), chat_id=request.chat_id, url=request.havola or "Yopiq")
-    for admin_id in get_settings().admins:
-        try:
-            if kind == "photo":
-                await message.bot.send_photo(admin_id, file_id, caption=caption, reply_markup=channel_admin_review(payment.id))
-            else:
-                await message.bot.send_document(admin_id, file_id, caption=caption, reply_markup=channel_admin_review(payment.id))
-        except TelegramAPIError:
-            pass
     await state.clear()
     await message.answer(texts.CHANNEL_PAYMENT_RECEIVED)
 

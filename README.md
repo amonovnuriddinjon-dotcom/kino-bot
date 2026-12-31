@@ -10,11 +10,11 @@ Railway Variables ichida quyidagilar bo'lishi kerak:
 - `ADMIN_IDS` — admin Telegram ID, bir nechta bo'lsa vergul bilan
 - `ADMIN_USERNAME` — admin username
 - `DATABASE_URL` — Railway PostgreSQL reference
+- `REDIS_URL` — Railway Redis service'ining private connection URL'i (FSM holatlari qayta ishga tushganda saqlanishi uchun majburiy)
 - `POST_CHANNEL_ID` — asosiy post kanali ID'si
 - `STORAGE_CHANNEL_ID` — yopiq ombor kanali ID'si
 
-Botni ikkala kanalga ham admin qiling. Post kanalida xabar yuborish, ombor kanalida xabar nusxalash huquqi bo'lishi kerak.
-Dockerfile ishga tushishda `alembic upgrade head` bajaradi.
+Botni ikkala kanalga ham admin qiling. Post kanalida xabar yuborish, ombor kanalida xabar nusxalash huquqi bo'lishi kerak. Railway'da Redis service yarating va uning private URL qiymatini bot service Variables ichida `REDIS_URL` nomi bilan ulang. Redis ulanmasa bot ataylab ishga tushmaydi: bu FSM jarayonlari yo'qolib ketishining oldini oladi.\nDockerfile ishga tushishda `alembic upgrade head` bajaradi.
 
 ## Admin buyruqlari
 
@@ -109,3 +109,13 @@ Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
 - Railway va VPS loglarini ko'rish, xatolarni aniqlash hamda nosozlikdan keyingi nazorat ro'yxati: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 **Muhim:** CI'dagi tiklash sinovi production bazani emas, vaqtinchalik PostgreSQL bazasini tekshiradi. Haqiqiy production tiklash faqat alohida zaxira va operator nazorati bilan bajariladi.
+
+
+## 11-bosqich: ishonchlilik va barqarorlik
+
+- Ommaviy yuborish worker'i PostgreSQL session-level advisory lock bilan himoyalangan: bir vaqtning o'zida faqat bitta bot nusxasi reklama yoki `/sendusers` navbatini bajaradi. Jarayon yoki DB ulanishi uzilsa, lock avtomatik bo'shaydi.
+- Fon vazifalari nazoratchi orqali ishlaydi. Kutilmagan xato bo'lsa, log yoziladi va kutish oralig'i oshirib borilgan holda qayta ishga tushadi.
+- Bot ishga tushganda `POST_CHANNEL_ID` va `STORAGE_CHANNEL_ID` bo'yicha admin huquqi hamda kanalga post joylash huquqi tekshiriladi. Muammo bo'lsa adminlarga ogohlantirish yuboriladi.
+- FSM ma'lumotlari Redis'da saqlanadi. `REDIS_URL` majburiy; Redis ulanmasa bot ishga tushmaydi.
+- To'lov cheklari `admin_payment_notifications` navbatiga to'lov bilan bir tranzaksiyada yoziladi. Admin xabari vaqtincha yuborilmasa, navbat qayta urinadi (10 urinishgacha); yuborilgan xabar holati bazada saqlanadi.
+- Telegram yuborish amali va DB yozuvi orasida uzilish bo'lsa, qayta urinish ayrim xabarlarni takror yuborishi mumkin; Telegram Bot API bilan mutlaq exactly-once kafolati mavjud emas.

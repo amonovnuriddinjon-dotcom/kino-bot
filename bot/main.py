@@ -3,6 +3,7 @@ import logging
 import time
 from aiogram import Bot, Dispatcher, html
 from aiogram.client.default import DefaultBotProperties
+from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 from sqlalchemy import text
@@ -11,6 +12,9 @@ from bot.services.broadcasts import broadcast_loop
 from bot.services.backup import daily_backup_loop
 from bot.services.subscriptions import reminder_loop
 from bot.services.paid_channels import paid_channel_lifecycle_loop
+from bot.services.payment_notifications import payment_notification_loop
+from bot.services.startup_checks import check_channel_permissions
+from bot.services.supervisor import supervise_loop
 from bot.middlewares.reset import ResetFlowMiddleware
 from bot.middlewares.user import ThrottleMiddleware, UserMiddleware
 from config import get_settings
@@ -35,10 +39,13 @@ async def on_error(event: ErrorEvent, bot: Bot):
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = get_settings()
+    if not settings.redis_url.strip():
+        raise RuntimeError("REDIS_URL sozlanmagan. FSM ma'lumotlari yo'qolmasligi uchun Railway Redis ulang.")
+    storage = RedisStorage.from_url(settings.redis_url)
     engine = create_engine(settings.db_url)
     sessionmaker = make_sessionmaker(settings.db_url, engine=engine)
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    dp = Dispatcher()
+    dp = Dispatcher(storage=storage)
     dp.message.outer_middleware(ThrottleMiddleware())
     dp.message.outer_middleware(ResetFlowMiddleware())
     dp.update.outer_middleware(UserMiddleware(sessionmaker))
@@ -55,19 +62,24 @@ async def main():
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         log.info("PostgreSQL bilan aloqa muvaffaqiyatli")
+        await storage.redis.ping()
+        log.info("Redis FSM ombori bilan aloqa muvaffaqiyatli")
+        await check_channel_permissions(bot, settings)
         await bot.delete_webhook()
         log.info("Bot ishga tushdi")
         tasks = [
-            asyncio.create_task(reminder_loop(bot, sessionmaker)),
-            asyncio.create_task(paid_channel_lifecycle_loop(bot, sessionmaker)),
-            asyncio.create_task(broadcast_loop(bot, sessionmaker)),
-            asyncio.create_task(daily_backup_loop(bot)),
+            asyncio.create_task(supervise_loop("obuna eslatmalari", lambda: reminder_loop(bot, sessionmaker))),
+            asyncio.create_task(supervise_loop("pulli kanal muddati", lambda: paid_channel_lifecycle_loop(bot, sessionmaker))),
+            asyncio.create_task(supervise_loop("ommaviy yuborish", lambda: broadcast_loop(bot, sessionmaker))),
+            asyncio.create_task(supervise_loop("to'lov cheklarini adminlarga yuborish", lambda: payment_notification_loop(bot, sessionmaker))),
+            asyncio.create_task(supervise_loop("kunlik zaxira", lambda: daily_backup_loop(bot))),
         ]
         await dp.start_polling(bot)
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await dp.storage.close()
         await bot.session.close()
         await engine.dispose()
 

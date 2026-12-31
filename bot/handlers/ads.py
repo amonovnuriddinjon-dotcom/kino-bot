@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot import texts, texts_ads
 from bot.keyboards.payments import payment_review
 from bot.services.broadcasts import AD_PRICE, stop_ad
+from bot.services.payment_notifications import enqueue_payment_notifications
 from bot.states.ads import AdPurchase
 from config import get_settings
 from db.models import Ad, Broadcast, Payment
@@ -130,18 +131,10 @@ async def save_receipt(message: Message, state: FSMContext, session: AsyncSessio
     payment = Payment(user_id=message.from_user.id, turi="reklama", ref_id=ad.id, summa=AD_PRICE,
                       chek_file_id=file_id, chek_turi=kind, holat="kutilmoqda")
     session.add(payment)
+    await session.flush()
+    enqueue_payment_notifications(session, payment, get_settings().admins)
     await session.commit()
     await state.clear()
-    user = f"<a href='tg://user?id={message.from_user.id}'>{html.quote(message.from_user.full_name)}</a>"
-    caption = texts_ads.REVIEW.format(id=payment.id, user=user)
-    settings = get_settings()
-    for admin_id in settings.admins:
-        try:
-            await message.bot.copy_message(admin_id, settings.storage_channel_id, message_id)
-            send = message.bot.send_photo if kind == "photo" else message.bot.send_document
-            await send(admin_id, file_id, caption=caption, reply_markup=payment_review(payment.id))
-        except TelegramAPIError:
-            pass
     await message.answer(texts_ads.RECEIVED)
 
 

@@ -194,7 +194,7 @@ Zaxira: har kuni `pg_dump`, fayl adminga Telegram'da. Tiklash yo'riqnomasi READM
 
 ## 11. .env
 BOT_TOKEN, ADMIN_IDS, ADMIN_USERNAME, CARD_NUMBER, CARD_HOLDER, POST_CHANNEL_ID,
-STORAGE_CHANNEL_ID, DATABASE_URL, API_ID, API_HASH, DEEPSEEK_API_KEY, DEEPSEEK_MODEL,
+STORAGE_CHANNEL_ID, DATABASE_URL, REDIS_URL, API_ID, API_HASH, DEEPSEEK_API_KEY, DEEPSEEK_MODEL,
 GROQ_API_KEY
 
 ## 12. Qurish tartibi
@@ -214,6 +214,7 @@ GROQ_API_KEY
       Tayyor: kino qo'shilgach 2 ta reels keladi.
 - [x] 9. Sharhli reels. Tayyor: matn tasdiqlangach video keladi.
 - [x] 10. Yakuniy tekshiruv: zaxiradan tiklash sinovi, loglar, xato holatlari.
+- [x] 11. Ishonchlilik: ommaviy yuborish locki, fon vazifalari nazorati, kanal huquqlari, Redis FSM, chek xabarlari navbati va regressiya testlari.
 
 ## 13. Keyinroq (hozir qurilmaydi)
 /editmovie, /ban, /unban, /maintenance

@@ -158,16 +158,46 @@ async def finish_sendusers(bot: Bot, job: Broadcast) -> None:
             log.warning("Ommaviy yuborish hisoboti yuborilmadi: %s", admin_id)
 
 
+BROADCAST_LOCK_KEY = 61528420
+
+
+async def acquire_broadcast_lock(connection) -> bool:
+    """Barcha bot nusxalari orasida faqat bitta broadcast worker ishlashini ta'minlaydi."""
+    acquired = await connection.scalar(
+        text("SELECT pg_try_advisory_lock(:key)"), {"key": BROADCAST_LOCK_KEY}
+    )
+    return bool(acquired)
+
+
 async def broadcast_loop(bot: Bot, sessionmaker) -> None:
-    while True:
+    # Alohida engine connection session-level lockni butun yuborish davomida ushlab turadi.
+    # Connection uzilsa, PostgreSQL lockni avtomatik bo'shatadi.
+    engine = sessionmaker.kw.get("bind")
+    if engine is None:
+        raise RuntimeError("Broadcast lock uchun SQLAlchemy engine topilmadi")
+    async with engine.connect() as connection:
+        while True:
+            acquired = await acquire_broadcast_lock(connection)
+            await connection.commit()
+            if acquired:
+                break
+            log.warning("Boshqa bot nusxasi ommaviy yuborishni bajaryapti; kutilyapti")
+            await asyncio.sleep(10)
         try:
-            async with sessionmaker() as session:
-                if get_settings().storage_channel_id:
-                    job = await next_job(session)
-                    if job:
-                        await run_job(bot, session, job)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("Yuborish navbatida xato")
-        await asyncio.sleep(20)
+            while True:
+                try:
+                    async with sessionmaker() as session:
+                        if get_settings().storage_channel_id:
+                            job = await next_job(session)
+                            if job:
+                                await run_job(bot, session, job)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    log.exception("Yuborish navbatida xato")
+                await asyncio.sleep(20)
+        finally:
+            await connection.execute(
+                text("SELECT pg_advisory_unlock(:key)"), {"key": BROADCAST_LOCK_KEY}
+            )
+            await connection.commit()
