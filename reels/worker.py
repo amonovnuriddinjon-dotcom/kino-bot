@@ -3,6 +3,7 @@ import asyncio
 import base64
 import hashlib
 import logging
+import shutil
 import socket
 import tempfile
 from datetime import datetime, timezone
@@ -148,6 +149,47 @@ async def _download_from_storage(client, storage_channel_id: int, message_id: in
     return Path(result)
 
 
+def job_work_dir(job_id: int, kind: str) -> Path:
+    path = Path("storage") / f"kino-{kind}-job-{job_id}"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def cleanup_job_work(job_id: int, kind: str, keep_source: bool = False) -> None:
+    work = Path("storage") / f"kino-{kind}-job-{job_id}"
+    if not work.exists():
+        return
+    source = work / "source.mp4"
+    if keep_source and source.exists() and source.stat().st_size > 0:
+        for child in work.iterdir():
+            if child == source:
+                continue
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                child.unlink(missing_ok=True)
+        return
+    shutil.rmtree(work, ignore_errors=True)
+
+
+def source_is_reusable(path: Path) -> bool:
+    if not path.exists() or path.stat().st_size < 1024:
+        return False
+    try:
+        return probe_duration(path) > 0
+    except Exception:
+        return False
+
+
+async def ensure_job_source(client, storage_channel_id: int, message_id: int, work: Path) -> Path:
+    source = work / "source.mp4"
+    if source_is_reusable(source):
+        log.info("Oldin yuklangan kino fayli qayta ishlatiladi: %s", source)
+        return source
+    source.unlink(missing_ok=True)
+    return await _download_from_storage(client, storage_channel_id, message_id, source)
+
+
 async def _deliver_clip_to_admins(
     job_id: int,
     sessionmaker,
@@ -277,9 +319,10 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
         segments = transcript.segments if step == "render" and transcript else None
     storage_root = Path("storage")
     storage_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="kino-reels-", dir=storage_root) as temp:
-        work = Path(temp)
-        video = await _download_from_storage(client, settings.storage_channel_id, message_id, work / "source.mp4")
+    work = job_work_dir(job_id, "reels")
+    keep_source = False
+    try:
+        video = await ensure_job_source(client, settings.storage_channel_id, message_id, work)
         if step in {"transcribe", "awaiting_transcript_approval"}:
             sample = await transcribe_to_uzbek(
                 video, work, settings.groq_api_key, settings.deepseek_api_key,
@@ -350,6 +393,11 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
             job.locked_until = None
             await session.commit()
         await _notify_admins(bot, settings.admins, texts.REELS_JOB_COMPLETED.format(title=html.quote(title), code=code))
+    except Exception:
+        keep_source = True
+        raise
+    finally:
+        cleanup_job_work(job_id, "reels", keep_source=keep_source)
 
 
 async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
@@ -365,9 +413,10 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
 
     storage_root = Path("storage")
     storage_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="kino-commentary-", dir=storage_root) as temp:
-        work = Path(temp)
-        video = await _download_from_storage(client, settings.storage_channel_id, message_id, work / "source.mp4")
+    work = job_work_dir(job_id, "commentary")
+    keep_source = False
+    try:
+        video = await ensure_job_source(client, settings.storage_channel_id, message_id, work)
         duration = await asyncio.to_thread(probe_duration, video)
 
         if step in {"draft", "rewrite"}:
@@ -435,6 +484,11 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             bot, settings.admins,
             texts.REELS_COMMENTARY_COMPLETED.format(title=html.quote(title), code=code),
         )
+    except Exception:
+        keep_source = True
+        raise
+    finally:
+        cleanup_job_work(job_id, "commentary", keep_source=keep_source)
 
 
 async def process_job(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
@@ -490,6 +544,8 @@ async def main():
                 log.exception("Reels vazifa xatosi: %s", job_id)
                 final = await fail_or_retry(sessionmaker, job_id, str(exc))
                 if final:
+                    cleanup_job_work(job_id, "reels")
+                    cleanup_job_work(job_id, "commentary")
                     await _notify_admins(
                         bot, settings.admins,
                         texts.REELS_JOB_FAILED.format(job_id=job_id, error=html.quote(str(exc)[:700])),
