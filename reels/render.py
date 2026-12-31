@@ -1,63 +1,158 @@
-"""1080x1920 vertikal, xira fonli, subtitrli lavha tayyorlash."""
+"""1080x1920 vertikal kadrni to'ldiradigan lavha tayyorlash."""
+from __future__ import annotations
+
 import logging
+import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 log = logging.getLogger("reels.render")
 
-SUBTITLE_FORCE_STYLE = (
-    "FontName=DejaVu Sans,FontSize=20,"
-    "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,"
-    "Outline=2,Shadow=1,Alignment=2,MarginV=180"
-)
 FFMPEG_ERROR_TAIL = 3500
+CROPDETECT_LIMIT = 24
+CROPDETECT_SAMPLE_SECONDS = 2.0
+CROPDETECT_MIN_RATIO = 0.5
+CROPDETECT_FULL_FRAME_SLACK = 8
+CROP_RE = re.compile(r"crop=(\d+):(\d+):(\d+):(\d+)")
+CropBox = tuple[int, int, int, int]
 
 
-def _stamp(seconds: float) -> str:
-    value = max(0, int(seconds * 1000))
-    hours, value = divmod(value, 3_600_000)
-    minutes, value = divmod(value, 60_000)
-    seconds, millis = divmod(value, 1000)
-    return f"{hours:02}:{minutes:02}:{seconds:02},{millis:03}"
+def round_even(value: int) -> int:
+    """H.264 yuv420p uchun o'lcham va siljishni juft songa yaxlitlaydi."""
+    return max(0, int(round(value / 2.0) * 2))
 
 
-def write_srt(segments: list[dict], start: float, end: float, output: Path) -> None:
-    lines = []
-    index = 1
-    for segment in segments:
-        left = max(start, float(segment["start"]))
-        right = min(end, float(segment["end"]))
-        text = str(segment["text"]).replace("-->", "—").strip()
-        if right <= left or not text:
-            continue
-        lines.extend([str(index), f"{_stamp(left-start)} --> {_stamp(right-start)}", text, ""])
-        index += 1
-    output.write_text("\n".join(lines) or "1\n00:00:00,000 --> 00:00:01,000\n\n", encoding="utf-8")
+def parse_cropdetect_output(stderr: str | bytes | None) -> list[CropBox]:
+    if not stderr:
+        return []
+    text = stderr.decode("utf-8", "replace") if isinstance(stderr, (bytes, bytearray)) else str(stderr)
+    crops: list[CropBox] = []
+    for match in CROP_RE.finditer(text):
+        width, height, left, top = (int(part) for part in match.groups())
+        crops.append((width, height, left, top))
+    return crops
 
 
-def escape_filter_path(path: Path | str) -> str:
-    """FFmpeg filter grafida yo'lni xavfsiz ishlatish uchun maxsus belgilarni qochiradi."""
-    value = Path(path).as_posix()
-    escaped = []
-    for char in value:
-        if char in {"\\", "'", ":", ",", ";", "[", "]"}:
-            escaped.append("\\" + char)
-        else:
-            escaped.append(char)
-    return "".join(escaped)
-
-
-def build_clip_filter(subtitle_path: Path | str) -> str:
-    escaped = escape_filter_path(subtitle_path)
-    return (
-        "[0:v]split=2[bgsrc][fgsrc];"
-        "[bgsrc]scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,boxblur=24:12[bg];"
-        "[fgsrc]scale=1000:1450:force_original_aspect_ratio=decrease,"
-        "scale=trunc(iw/2)*2:trunc(ih/2)*2[fg];"
-        "[bg][fg]overlay=(W-w)/2:(H-h)/2,"
-        f"subtitles=filename='{escaped}':force_style='{SUBTITLE_FORCE_STYLE}'[v]"
+def sanitize_crop(crop: CropBox, source_width: int, source_height: int) -> CropBox | None:
+    width, height, left, top = (round_even(part) for part in crop)
+    if source_width <= 0 or source_height <= 0:
+        return None
+    if width < 16 or height < 16 or left < 0 or top < 0:
+        return None
+    if left >= source_width or top >= source_height:
+        return None
+    if left + width > source_width:
+        width = round_even(source_width - left)
+    if top + height > source_height:
+        height = round_even(source_height - top)
+    if width < 16 or height < 16:
+        return None
+    if width < source_width * CROPDETECT_MIN_RATIO or height < source_height * CROPDETECT_MIN_RATIO:
+        return None
+    removes_bars = (
+        width <= source_width - CROPDETECT_FULL_FRAME_SLACK
+        or height <= source_height - CROPDETECT_FULL_FRAME_SLACK
+        or left >= CROPDETECT_FULL_FRAME_SLACK
+        or top >= CROPDETECT_FULL_FRAME_SLACK
     )
+    if not removes_bars:
+        return None
+    return (width, height, left, top)
+
+
+def choose_crop(crops: list[CropBox], source_width: int, source_height: int) -> CropBox | None:
+    cleaned = [
+        sanitized
+        for crop in crops
+        if (sanitized := sanitize_crop(crop, source_width, source_height)) is not None
+    ]
+    if not cleaned:
+        return None
+    counts = Counter(cleaned)
+    best, _count = max(counts.items(), key=lambda item: (item[1], item[0][0] * item[0][1]))
+    return best
+
+
+def sample_windows(start: float, duration: float) -> list[tuple[float, float]]:
+    if duration <= 0:
+        return []
+    sample = min(CROPDETECT_SAMPLE_SECONDS, duration)
+    if duration <= sample + 0.25:
+        return [(start, duration)]
+    windows = [(start, sample)]
+    middle = start + max(0.0, (duration - sample) / 2.0)
+    windows.append((middle, sample))
+    if duration >= 8:
+        windows.append((start + duration - sample, sample))
+    unique: list[tuple[float, float]] = []
+    for window in windows:
+        if window not in unique:
+            unique.append(window)
+    return unique
+
+
+def probe_video_size(video: Path) -> tuple[int, int] | None:
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height", "-of", "csv=p=0", str(video),
+            ],
+            check=True, capture_output=True, text=True,
+        )
+        width_text, height_text = result.stdout.strip().split(",", 1)
+        width, height = int(width_text), int(height_text)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+    if width <= 0 or height <= 0:
+        return None
+    return width, height
+
+
+def _cropdetect_sample(video: Path, start: float, duration: float) -> list[CropBox]:
+    command = [
+        "ffmpeg", "-hide_banner", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
+        "-i", str(video), "-vf", f"cropdetect=limit={CROPDETECT_LIMIT}:round=2:reset=0",
+        "-an", "-f", "null", "-",
+    ]
+    result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if result.returncode != 0:
+        tail = _stderr_tail(result.stderr)
+        log.warning("cropdetect ishlamadi (%s): %s", result.returncode, tail or "stderr bo'sh")
+        return []
+    return parse_cropdetect_output(result.stderr)
+
+
+def detect_letterbox_crop(video: Path, start: float, duration: float) -> CropBox | None:
+    size = probe_video_size(video)
+    if size is None:
+        log.warning("Video o'lchami aniqlanmadi; qora hoshiya kesilmaydi.")
+        return None
+    source_width, source_height = size
+    crops: list[CropBox] = []
+    try:
+        for sample_start, sample_duration in sample_windows(start, duration):
+            crops.extend(_cropdetect_sample(video, sample_start, sample_duration))
+    except OSError as exc:
+        log.warning("cropdetect ishga tushmadi: %s", exc)
+        return None
+    crop = choose_crop(crops, source_width, source_height)
+    if crop is None:
+        log.info("Qora hoshiya topilmadi yoki cropdetect ishonchsiz; to'liq kadr ishlatiladi.")
+        return None
+    log.info("Qora hoshiya kesiladi: crop=%s:%s:%s:%s", *crop)
+    return crop
+
+
+def build_clip_filter(crop: CropBox | None = None) -> str:
+    filters = []
+    if crop is not None:
+        width, height, left, top = crop
+        filters.append(f"crop={width}:{height}:{left}:{top}")
+    filters.append("scale=1080:1920:force_original_aspect_ratio=increase")
+    filters.append("crop=1080:1920")
+    return "[0:v]" + ",".join(filters) + "[v]"
 
 
 def build_render_command(video: Path, start: float, duration: float, filter_graph: str, output: Path) -> list[str]:
@@ -92,20 +187,19 @@ def run_ffmpeg(command: list[str]) -> None:
 
 
 def render_clip(video: Path, segments: list[dict], clip: dict, output: Path, movie_code: int) -> Path:
+    # Transkript lavha tanlashda ishlatiladi; renderga subtitr yozilmaydi.
+    del segments, movie_code
     start, end = float(clip["boshi"]), float(clip["oxiri"])
-    subtitles = output.with_suffix(".srt")
-    write_srt(segments, start, end, subtitles)
-    filter_graph = build_clip_filter(subtitles)
-    command = build_render_command(video, start, end - start, filter_graph, output)
-    try:
+    duration = end - start
+    crop = detect_letterbox_crop(video, start, duration)
+    filter_graph = build_clip_filter(crop)
+    command = build_render_command(video, start, duration, filter_graph, output)
+    run_ffmpeg(command)
+    if output.stat().st_size > 49 * 1024 * 1024:
+        smaller = output.with_name(output.stem + "-small.mp4")
+        command[command.index("-crf") + 1] = "32"
+        command[-1] = str(smaller)
         run_ffmpeg(command)
-        if output.stat().st_size > 49 * 1024 * 1024:
-            smaller = output.with_name(output.stem + "-small.mp4")
-            command[command.index("-crf") + 1] = "32"
-            command[-1] = str(smaller)
-            run_ffmpeg(command)
-            output.unlink(missing_ok=True)
-            smaller.replace(output)
-    finally:
-        subtitles.unlink(missing_ok=True)
+        output.unlink(missing_ok=True)
+        smaller.replace(output)
     return output
