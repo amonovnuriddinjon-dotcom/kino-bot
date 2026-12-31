@@ -233,37 +233,38 @@ def test_commentary_voice_is_uzbek_sardor():
     assert VOICE == "uz-UZ-SardorNeural"
 
 
-def test_clip_filter_has_no_drawtext_and_keeps_subtitles():
-    from pathlib import Path
-
+def test_clip_filter_fills_vertical_frame_without_overlays():
     from reels.render import build_clip_filter
 
-    graph = build_clip_filter(Path("/app/storage/kino-reels-job-1/reels-1.srt"))
+    graph = build_clip_filter()
 
+    assert graph == (
+        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v]"
+    )
+    assert "subtitles" not in graph
     assert "drawtext" not in graph
-    assert "KINO KODI" not in graph
-    assert "Kino kodi" not in graph
-    assert "boxblur=24:12" in graph
-    assert "overlay=(W-w)/2:(H-h)/2" in graph
-    assert "subtitles=filename='/app/storage/kino-reels-job-1/reels-1.srt'" in graph
-    assert "force_style='FontName=DejaVu Sans" in graph
-    assert graph.endswith("[v]")
+    assert "boxblur" not in graph
+    assert "overlay" not in graph
+    assert "split=" not in graph
 
 
-def test_escape_filter_path_escapes_special_characters():
-    from reels.render import escape_filter_path
+def test_clip_filter_applies_letterbox_crop_before_scale():
+    from reels.render import build_clip_filter
 
-    escaped = escape_filter_path("/tmp/kino:reels/o'zbek,clip[1].srt")
+    graph = build_clip_filter((1920, 804, 0, 138))
 
-    assert escaped == r"/tmp/kino\:reels/o\'zbek\,clip\[1\].srt"
+    assert graph == (
+        "[0:v]crop=1920:804:0:138,"
+        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v]"
+    )
 
 
-def test_render_command_uses_escaped_filter_and_stable_times():
+def test_render_command_keeps_audio_encoding_and_stable_times():
     from pathlib import Path
 
     from reels.render import build_clip_filter, build_render_command
 
-    graph = build_clip_filter(Path("/tmp/reels-1.srt"))
+    graph = build_clip_filter((1920, 804, 0, 138))
     command = build_render_command(
         Path("/tmp/source.mp4"), 144.757, 37.50999999999999, graph, Path("/tmp/reels-1.mp4")
     )
@@ -271,23 +272,196 @@ def test_render_command_uses_escaped_filter_and_stable_times():
     assert command[command.index("-ss") + 1] == "144.757"
     assert command[command.index("-t") + 1] == "37.510"
     assert command[command.index("-filter_complex") + 1] == graph
+    assert command[command.index("-map") + 1] == "[v]"
+    assert "0:a?" in command
+    assert command[command.index("-c:v") + 1] == "libx264"
+    assert command[command.index("-preset") + 1] == "veryfast"
+    assert command[command.index("-crf") + 1] == "27"
+    assert command[command.index("-maxrate") + 1] == "3M"
+    assert command[command.index("-bufsize") + 1] == "6M"
+    assert command[command.index("-pix_fmt") + 1] == "yuv420p"
+    assert command[command.index("-c:a") + 1] == "aac"
+    assert command[command.index("-b:a") + 1] == "128k"
+    assert command[command.index("-movflags") + 1] == "+faststart"
+    assert "subtitles" not in graph
     assert "drawtext" not in graph
 
 
-def test_write_srt_keeps_uzbek_apostrophes(tmp_path):
-    from reels.render import write_srt
+SAMPLE_CROPDETECT = """
+[Parsed_cropdetect_0 @ 0x1] x1:0 x2:1919 y1:138 y2:941 w:1920 h:804 x:0 y:138 crop=1920:804:0:138
+[Parsed_cropdetect_0 @ 0x1] x1:0 x2:1919 y1:138 y2:941 w:1920 h:804 x:0 y:138 crop=1920:804:0:138
+[Parsed_cropdetect_0 @ 0x1] x1:0 x2:1919 y1:136 y2:941 w:1920 h:806 x:0 y:136 crop=1920:806:0:136
+"""
 
-    output = tmp_path / "clip.srt"
-    write_srt(
-        [{"start": 1.0, "end": 3.5, "text": "O'zbekcha: g'alaba va o'g'il o'qidi."}],
-        1.0,
-        4.0,
-        output,
+
+def test_parse_cropdetect_output_reads_crop_boxes():
+    from reels.render import parse_cropdetect_output
+
+    crops = parse_cropdetect_output(SAMPLE_CROPDETECT)
+
+    assert crops == [(1920, 804, 0, 138), (1920, 804, 0, 138), (1920, 806, 0, 136)]
+    assert parse_cropdetect_output("") == []
+    assert parse_cropdetect_output(None) == []
+    assert parse_cropdetect_output(b"no crop here") == []
+
+
+def test_choose_crop_prefers_most_common_then_largest_area():
+    from reels.render import choose_crop
+
+    most_common = choose_crop(
+        [(1920, 804, 0, 138), (1920, 804, 0, 138), (1920, 800, 0, 140)],
+        1920,
+        1080,
+    )
+    tied_largest = choose_crop(
+        [(1920, 800, 0, 140), (1920, 804, 0, 138)],
+        1920,
+        1080,
     )
 
-    text = output.read_text(encoding="utf-8")
-    assert "O'zbekcha: g'alaba va o'g'il o'qidi." in text
-    assert "00:00:00,000 --> 00:00:02,500" in text
+    assert most_common == (1920, 804, 0, 138)
+    assert tied_largest == (1920, 804, 0, 138)
+
+
+def test_choose_crop_rounds_to_even_and_falls_back_when_unreliable():
+    from reels.render import choose_crop, round_even, sanitize_crop
+
+    assert round_even(803) == 804
+    assert round_even(137) == 136
+    assert sanitize_crop((1919, 803, 1, 137), 1920, 1080) == (1920, 804, 0, 136)
+    assert choose_crop([], 1920, 1080) is None
+    assert choose_crop([(1920, 1080, 0, 0), (1918, 1078, 0, 0)], 1920, 1080) is None
+    assert choose_crop([(640, 360, 100, 100)], 1920, 1080) is None
+    assert choose_crop([(1920, 804, 0, 138)], 0, 1080) is None
+
+
+def test_detect_letterbox_crop_falls_back_when_probe_or_ffmpeg_fails(monkeypatch):
+    from pathlib import Path
+
+    from reels.render import detect_letterbox_crop
+
+    monkeypatch.setattr("reels.render.probe_video_size", lambda video: None)
+    assert detect_letterbox_crop(Path("/tmp/missing.mp4"), 1.0, 30.0) is None
+
+    monkeypatch.setattr("reels.render.probe_video_size", lambda video: (1920, 1080))
+    monkeypatch.setattr("reels.render._cropdetect_sample", lambda *args, **kwargs: [])
+    assert detect_letterbox_crop(Path("/tmp/source.mp4"), 1.0, 30.0) is None
+
+
+def test_render_clip_uses_detected_crop_and_skips_srt(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from reels.render import render_clip
+
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"rendered-clip")
+
+    monkeypatch.setattr("reels.render.detect_letterbox_crop", lambda *args, **kwargs: (1920, 804, 0, 138))
+    monkeypatch.setattr("reels.render.run_ffmpeg", fake_run)
+
+    output = tmp_path / "reels-1.mp4"
+    result = render_clip(
+        tmp_path / "source.mp4",
+        [{"start": 1.0, "end": 2.0, "text": "Salom"}],
+        {"boshi": 10.0, "oxiri": 40.0},
+        output,
+        17,
+    )
+
+    graph = commands[0][commands[0].index("-filter_complex") + 1]
+    assert result == output
+    assert output.read_bytes() == b"rendered-clip"
+    assert "crop=1920:804:0:138" in graph
+    assert "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920" in graph
+    assert "subtitles" not in graph
+    assert "drawtext" not in graph
+    assert list(tmp_path.glob("*.srt")) == []
+
+
+def _ffmpeg_available() -> bool:
+    import shutil
+
+    return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+
+@pytest.mark.skipif(not _ffmpeg_available(), reason="ffmpeg/ffprobe kerak")
+def test_render_clip_fills_frame_and_removes_baked_letterbox(tmp_path):
+    import subprocess
+
+    from reels.render import detect_letterbox_crop, parse_cropdetect_output, render_clip
+
+    source = tmp_path / "letterbox.mp4"
+    output = tmp_path / "reels-1.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=1920x804:rate=25:duration=4",
+            "-f", "lavfi", "-i", "sine=frequency=880:duration=4",
+            "-vf", "pad=1920:1080:0:138:black", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(source),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+
+    crop = detect_letterbox_crop(source, 0.2, 3.2)
+    render_clip(source, [], {"boshi": 0.2, "oxiri": 3.4}, output, 11)
+
+    probe = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=width,height", "-of", "csv=p=0", str(output),
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    detect = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-i", str(output),
+            "-vf", "cropdetect=limit=24:round=2:reset=0", "-an", "-f", "null", "-",
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+    )
+    crops = parse_cropdetect_output(detect.stderr)
+
+    assert crop == (1920, 804, 0, 138)
+    assert probe.stdout.strip() == "1080,1920"
+    assert crops
+    assert crops[-1] == (1080, 1920, 0, 0)
+    audio = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(output),
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    assert audio.stdout.strip() == "audio"
+
+
+def test_render_clip_falls_back_to_full_frame_when_cropdetect_fails(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from reels.render import render_clip
+
+    commands = []
+
+    def fake_run(command):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"rendered-clip")
+
+    monkeypatch.setattr("reels.render.detect_letterbox_crop", lambda *args, **kwargs: None)
+    monkeypatch.setattr("reels.render.run_ffmpeg", fake_run)
+
+    render_clip(
+        tmp_path / "source.mp4",
+        [],
+        {"boshi": 0.0, "oxiri": 32.0},
+        tmp_path / "reels-1.mp4",
+        3,
+    )
+
+    graph = commands[0][commands[0].index("-filter_complex") + 1]
+    assert graph == "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v]"
 
 
 def test_ffmpeg_failure_includes_stderr_tail(monkeypatch):
