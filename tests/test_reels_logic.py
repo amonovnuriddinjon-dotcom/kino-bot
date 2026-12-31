@@ -170,3 +170,64 @@ def test_reels_delivery_requires_at_least_one_admin():
         asyncio.run(_deliver_clip_to_admins(
             7, None, None, set(), 1, None, "Sinov lavha"
         ))
+
+
+def _valid_commentary_items():
+    sentence = "Bu voqea qahramonning hayotini o'zgartiradi va keyingi qaroriga kuchli ta'sir ko'rsatadi."
+    return [
+        {"boshi": index * 12, "oxiri": index * 12 + 8, "matn": sentence}
+        for index in range(10)
+    ]
+
+
+def test_validates_commentary_script_and_keeps_timeline_order():
+    from reels.script import validate_commentary
+
+    items = validate_commentary(_valid_commentary_items(), 180)
+
+    assert len(items) == 10
+    assert items[0]["boshi"] == 0
+    assert items[-1]["oxiri"] == 116
+
+
+def test_rejects_commentary_outside_movie_duration():
+    from reels.script import validate_commentary
+
+    items = _valid_commentary_items()
+    items[-1]["oxiri"] = 181
+    with pytest.raises(ValueError, match="video chegarasidan"):
+        validate_commentary(items, 180)
+
+
+def test_rejects_overlapping_commentary_video_segments():
+    from reels.script import validate_commentary
+
+    items = _valid_commentary_items()
+    items[1]["boshi"] = 5
+    with pytest.raises(ValueError, match="ustma-ust"):
+        validate_commentary(items, 180)
+
+
+def test_commentary_edit_changes_only_requested_segment():
+    from reels.script import replace_commentary_segment
+
+    items = _valid_commentary_items()
+    replacement = "Yangi sharh matni qahramonning muhim qarorini aniq va sodda tushuntirib beradi."
+    updated = replace_commentary_segment(items, 3, replacement)
+
+    assert updated[2]["matn"] == replacement
+    assert items[2]["matn"] != replacement
+    assert updated[0] == items[0]
+
+
+def test_commentary_edit_rejects_invalid_segment_number():
+    from reels.script import replace_commentary_segment
+
+    with pytest.raises(ValueError, match="Bunday sharh bo'lagi"):
+        replace_commentary_segment(_valid_commentary_items(), 99, "Matn yetarli darajada uzun bo'lishi kerak.")
+
+
+def test_commentary_voice_is_uzbek_sardor():
+    from reels.tts import VOICE
+
+    assert VOICE == "uz-UZ-SardorNeural"
