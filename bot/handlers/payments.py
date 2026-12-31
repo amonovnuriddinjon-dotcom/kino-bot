@@ -14,6 +14,7 @@ from bot.services.broadcasts import schedule_ad
 from bot.services.subscriptions import PLANS, active_subscription, grant_subscription
 from bot.services.channels import clear_membership_cache, clear_all_membership_cache
 from bot.services.paid_channels import CHANNEL_DAYS
+from bot.services.payment_notifications import enqueue_payment_notifications
 from bot.states.payments import SubscriptionPurchase
 from config import get_settings
 from db.models import Ad, Channel, ChannelRequest, Payment, User
@@ -93,22 +94,9 @@ async def save_receipt(message: Message, state: FSMContext, session: AsyncSessio
     payment = Payment(user_id=message.from_user.id, turi="obuna", summa=amount,
                       chek_file_id=file_id, chek_turi=kind, holat="kutilmoqda", ref_id=plan == "month" and 30 or 7)
     session.add(payment)
+    await session.flush()
+    enqueue_payment_notifications(session, payment, get_settings().admins)
     await session.commit()
-    user = message.from_user
-    user_line = html.quote(f"{user.full_name} (@{user.username})" if user.username else user.full_name)
-    caption = texts.PAYMENT_REVIEW.format(
-        id=payment.id, user=f"<a href='tg://user?id={user.id}'>{user_line}</a>",
-        plan="1 hafta" if plan == "week" else "1 oy", amount=amount,
-    )
-    settings = get_settings()
-    for admin_id in settings.admins:
-        try:
-            if kind == "photo":
-                await message.bot.send_photo(admin_id, file_id, caption=caption, reply_markup=payment_review(payment.id))
-            else:
-                await message.bot.send_document(admin_id, file_id, caption=caption, reply_markup=payment_review(payment.id))
-        except Exception:
-            pass
     await state.clear()
     await message.answer(texts.PAYMENT_RECEIVED)
 
