@@ -70,7 +70,7 @@ Loglarni ommaga yubormang: ularda ichki chat ID, fayl yo'llari yoki xizmat tafsi
 | Bot Redis sabab ishga tushmaydi | REDIS_URL noto'g'ri yoki Redis service ishlamayapti | Railway Redis service holati va bot Variables'dagi REDIS_URL reference'ni tekshiring |
 | FSM bosqichi saqlanmaydi | Redis ulanishi uzilgan | Redis loglari va botdagi Redis ulanish xabarlarini tekshiring |
 | To'lov cheki adminga kelmadi | Admin botni bloklagan yoki Telegram vaqtincha xato qaytargan | `admin_payment_notifications` navbatini va `payment_notification_loop` loglarini tekshiring; 10 urinishdan keyin `failed` holatini ko'rib chiqing |
-| Ommaviy yuborish boshlanmayapti | Boshqa bot nusxasi advisory lockni ushlab turibdi | Ikkinchi nusxa faol emasligini tekshiring; DB ulanishi uzilganda lock avtomatik bo'shaydi |\n| Bot Redis sabab ishga tushmaydi | REDIS_URL noto'g'ri yoki Redis service ishlamayapti | Railway Redis service holati va bot Variables'dagi REDIS_URL reference'ni tekshiring |\n| FSM bosqichi saqlanmaydi | Redis ulanishi uzilgan | Redis loglari va botdagi Redis ulanish xabarlarini tekshiring |\n| To'lov cheki adminga kelmadi | Admin botni bloklagan yoki Telegram vaqtincha xato qaytargan | `admin_payment_notifications` navbatini va `payment_notification_loop` loglarini tekshiring; 10 urinishdan keyin `failed` holati qo'lda ko'rib chiqiladi |\n| Ommaviy yuborish boshlanmayapti | Boshqa bot nusxasi advisory lockni ushlab turibdi | Ikkinchi nusxa faol emasligini tekshiring; DB ulanishi uzilganda lock avtomatik bo'shaydi |
+| Ommaviy yuborish boshlanmayapti | Boshqa bot nusxasi advisory lockni ushlab turibdi | Ikkinchi nusxa faol emasligini tekshiring; DB ulanishi uzilganda lock avtomatik bo'shaydi |
 | Migratsiya xatosi | Alembic versiyalari mos emas yoki DB ruxsati yetarli emas | Deployment logidagi Alembic xatosini tekshiring; production'da qo'lda jadval o'chirmang |
 | Bot kanalda post qila olmaydi | Bot admin emas yoki huquq yetarli emas | POST_CHANNEL_ID va botning kanal huquqlarini tekshiring |
 | Worker advisory lock ololmaydi | Boshqa worker ishlayapti | Ikkinchi worker'ni ishga tushirmang; avval mavjud worker holatini tekshiring |
@@ -78,7 +78,6 @@ Loglarni ommaga yubormang: ularda ichki chat ID, fayl yo'llari yoki xizmat tafsi
 | Vazifa `processing` holatida qolgan | Worker to'xtagan yoki lease yangilanmagan | Worker qayta ishga tushgach lease muddati tugashini kuting; queue avtomatik qayta urinadi |
 | Zaxira yuborilmadi | pg_dump ishlamadi yoki Telegram fayl yuborishi xato | Bot logidagi `Kunlik baza zaxirasi` xabarini tekshiring; adminlarga yuborilgan oxirgi dump sanasini tekshiring |
 | Zaxira fayli tiklanmaydi | Fayl buzilgan, noto'g'ri PostgreSQL client versiyasi yoki ulanish muammosi | CI restore drill'ni ishga tushiring; production bazaga sinov restore qilmang |
-
 ## 5. Nosozlikdan keyingi nazorat ro'yxati
 
 - [ ] Railway bot service ishlayapti.
