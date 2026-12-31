@@ -2,7 +2,7 @@ from db.base import Base
 from db import models  # noqa: F401
 
 def test_all_tables_are_registered():
-    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests", "ads", "broadcasts", "transcripts", "reels_jobs", "worker_sessions"}
+    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests", "ads", "broadcasts", "transcripts", "reels_jobs", "worker_sessions", "admin_payment_notifications"}
 
 def test_payment_fields_and_foreign_key():
     payments = Base.metadata.tables["payments"]
@@ -38,3 +38,12 @@ def test_reels_models_and_movie_source_fields():
     assert {"movie_id", "segments", "created_at"} <= set(transcripts.c.keys())
     sessions = Base.metadata.tables["worker_sessions"]
     assert {"id", "session_string", "updated_at"} <= set(sessions.c.keys())
+
+
+def test_payment_notification_outbox_model():
+    notifications = Base.metadata.tables["admin_payment_notifications"]
+    assert {"payment_id", "admin_id", "holat", "attempts", "next_attempt_at", "locked_until", "last_error", "sent_at"} <= set(notifications.c.keys())
+    fk = next(iter(notifications.c.payment_id.foreign_keys))
+    assert fk.target_fullname == "payments.id"
+    assert fk.ondelete == "CASCADE"
+    assert any(constraint.name == "uq_payment_notification_admin" for constraint in notifications.constraints)
