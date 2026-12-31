@@ -99,3 +99,13 @@ Admin /addcommentary KINO_KODI buyrug'i bilan omborda mavjud faol kino uchun sha
 6. Video 90–120 soniya oralig'ida bo'lishi va 50 MB Telegram limitidan past bo'lishi tekshiriladi; tayyor video adminlarga yuboriladi.
 
 Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
+
+
+## 10-bosqich: yakuniy tekshiruv va tiklash sinovi
+
+- GitHub Actions unit testlardan tashqari PostgreSQL 18 bilan haqiqiy `pg_dump → pg_restore` sinovini ham bajaradi.
+- Tiklash faqat alohida `kino_restore_*` bazasiga amalga oshiriladi; manba baza o'zgartirilmaydi.
+- Tekshiruv jadvallar soni, Alembic versiyasi va nazorat ma'lumotining tiklanganini tasdiqlaydi.
+- Railway va VPS loglarini ko'rish, xatolarni aniqlash hamda nosozlikdan keyingi nazorat ro'yxati: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+**Muhim:** CI'dagi tiklash sinovi production bazani emas, vaqtinchalik PostgreSQL bazasini tekshiradi. Haqiqiy production tiklash faqat alohida zaxira va operator nazorati bilan bajariladi.

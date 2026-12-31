@@ -9,6 +9,20 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kino_source
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kino_source"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Kodni yuklash
         uses: actions/checkout@v4
@@ -16,9 +30,36 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: PostgreSQL client o'rnatish
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
       - name: Kutubxonalarni o'rnatish
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Testlarni ishga tushirish
+      - name: Unit testlar
         run: python -m pytest -q
+      - name: Sinov bazasini migratsiya qilish
+        env:
+          BOT_TOKEN: "123456:ci-test-token"
+          ADMIN_IDS: "1"
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kino_source
+        run: alembic upgrade head
+      - name: Tiklash uchun nazorat ma'lumotini kiritish
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d kino_source -v ON_ERROR_STOP=1 \
+            -c "INSERT INTO settings (key, value) VALUES ('phase10_restore_probe', 'verified')"
+      - name: Alohida tiklash bazasini yaratish
+        env:
+          PGPASSWORD: postgres
+        run: createdb -h localhost -U postgres kino_restore_test
+      - name: Zaxiradan tiklash sinovi
+        env:
+          SOURCE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kino_source
+          RESTORE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kino_restore_test
+          RESTORE_DRILL_MARKER_KEY: phase10_restore_probe
+          RESTORE_DRILL_MARKER_VALUE: verified
+        run: python scripts/backup_restore_drill.py
