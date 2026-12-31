@@ -24,7 +24,7 @@ def test_payment_notification_outbox_creates_one_row_per_admin():
     assert all(row.payment_id == 91 for row in session.rows)
 
 
-@pytest.mark.parametrize("attempts, expected", [(1, 5), (2, 10), (3, 20), (10, 3600), (20, 3600)])
+@pytest.mark.parametrize("attempts, expected", [(1, 5), (2, 10), (3, 20), (10, 2560), (20, 3600)])
 def test_payment_notification_retry_delay_is_exponential_and_capped(attempts, expected):
     assert retry_delay(attempts) == expected
 
