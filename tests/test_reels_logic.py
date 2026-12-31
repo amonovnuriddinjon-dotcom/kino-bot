@@ -17,10 +17,10 @@ def test_rejects_localhost_video_links():
 def test_validates_two_clips_and_orders_them():
     clips = validate_clips([
         {"boshi": 80, "oxiri": 125, "matn": "Ikkinchi lavha"},
-        {"boshi": 5, "oxiri": 50, "matn": "Birinchi lavha"},
+        {"boshi": 10, "oxiri": 50, "matn": "Birinchi lavha"},
     ], 200)
     assert len(clips) == 2
-    assert clips[0]["boshi"] == 5
+    assert clips[0]["boshi"] == 10
 
 
 @pytest.mark.parametrize("clips", [
@@ -32,6 +32,103 @@ def test_validates_two_clips_and_orders_them():
 def test_rejects_invalid_clip_sets(clips):
     with pytest.raises(ValueError):
         validate_clips(clips, 120)
+
+
+def test_rejects_clips_in_opening_or_ending_credits():
+    with pytest.raises(ValueError, match="ochilish yoki yakun"):
+        validate_clips([
+            {"boshi": 1, "oxiri": 40, "matn": "Ochilish"},
+            {"boshi": 50, "oxiri": 90, "matn": "O'rta"},
+        ], 200)
+    with pytest.raises(ValueError, match="ochilish yoki yakun"):
+        validate_clips([
+            {"boshi": 20, "oxiri": 60, "matn": "O'rta"},
+            {"boshi": 150, "oxiri": 195, "matn": "Yakun"},
+        ], 200)
+
+
+def _dialogue_segments():
+    segments = []
+    cursor = 8.0
+    lines = [
+        "Qahramon eshikni ochadi.",
+        "Do'sti: Sen qayerda eding?",
+        "Ular bir-biriga qaraydi.",
+        "Portlash ovozi eshitiladi.",
+        "Qahramon: Yugur!",
+        "Ikkalasi zinadan tushadi.",
+        "Do'sti kulib yuboradi.",
+        "Qahramon jiddiy javob beradi.",
+        "Ular mashinaga o'tirishadi.",
+        "Quvg'in boshlanadi.",
+        "Do'sti: Tezroq hayda!",
+        "Mashina buriladi.",
+        "Qahramon orqaga qaraydi.",
+        "Xavf yaqinlashadi.",
+        "Ular to'siqdan sakraydi.",
+        "Do'sti yengil nafas oladi.",
+    ]
+    for line in lines:
+        segments.append({"start": cursor, "end": cursor + 4.5, "text": line})
+        cursor += 5.0
+    return segments
+
+
+def test_snap_clip_to_sentence_boundaries_adds_padding():
+    from reels.select_clips import snap_clip_to_sentences
+
+    segments = _dialogue_segments()
+    start, end = snap_clip_to_sentences(9.2, 41.0, segments, 200)
+
+    assert start == pytest.approx(7.7)
+    assert end == pytest.approx(42.8)
+    assert 30 <= end - start <= 60
+
+
+def test_refine_clips_snaps_and_keeps_non_overlapping_dialogue():
+    from reels.select_clips import refine_clips
+
+    segments = _dialogue_segments()
+    extra = []
+    cursor = 100.0
+    for index in range(12):
+        extra.append({
+            "start": cursor,
+            "end": cursor + 4.0,
+            "text": f"Ikkinchi sahna gapi {index + 1}: personajlar bahslashadi.",
+        })
+        cursor += 4.5
+    clips = refine_clips(
+        [
+            {"boshi": 9.4, "oxiri": 41.2, "matn": "Quvg'in boshlanadi, hook kuchli."},
+            {"boshi": 101.0, "oxiri": 140.0, "matn": "Bahs kulminatsiyaga chiqadi."},
+        ],
+        segments + extra,
+        220,
+    )
+
+    assert clips[0]["boshi"] < 9.4
+    assert clips[0]["oxiri"] > 41.2
+    assert clips[0]["oxiri"] <= clips[1]["boshi"]
+    assert "Quvg'in" in clips[0]["matn"]
+
+
+def test_refine_clips_rejects_mostly_narration():
+    from reels.select_clips import refine_clips
+
+    segments = [
+        {"start": 10 + index * 5, "end": 14 + index * 5, "text": "Hikoya qiluvchi voqeani tushuntiradi."}
+        for index in range(10)
+    ]
+    with pytest.raises(ValueError, match="rivoyat"):
+        refine_clips(
+            [
+                {"boshi": 12, "oxiri": 48, "matn": "Rivoyat"},
+                {"boshi": 60, "oxiri": 100, "matn": "Yana rivoyat"},
+            ],
+            segments,
+            200,
+        )
 
 
 def test_telethon_session_is_encrypted_at_rest():
@@ -233,14 +330,16 @@ def test_commentary_voice_is_uzbek_sardor():
     assert VOICE == "uz-UZ-SardorNeural"
 
 
-def test_clip_filter_fills_vertical_frame_without_overlays():
-    from reels.render import build_clip_filter
+def test_clip_filter_keeps_native_aspect_without_overlays():
+    from reels.render import NATIVE_SCALE_FILTER, build_clip_filter
 
     graph = build_clip_filter()
 
-    assert graph == (
-        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v]"
-    )
+    assert graph == f"[0:v]{NATIVE_SCALE_FILTER}[v]"
+    assert "min(1920,iw)" in graph
+    assert "min(1080,ih)" in graph
+    assert "1080:1920" not in graph
+    assert "force_original_aspect_ratio=increase" not in graph
     assert "subtitles" not in graph
     assert "drawtext" not in graph
     assert "boxblur" not in graph
@@ -248,15 +347,13 @@ def test_clip_filter_fills_vertical_frame_without_overlays():
     assert "split=" not in graph
 
 
-def test_clip_filter_applies_letterbox_crop_before_scale():
-    from reels.render import build_clip_filter
+def test_clip_filter_applies_letterbox_crop_before_native_scale():
+    from reels.render import NATIVE_SCALE_FILTER, build_clip_filter
 
     graph = build_clip_filter((1920, 804, 0, 138))
 
-    assert graph == (
-        "[0:v]crop=1920:804:0:138,"
-        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v]"
-    )
+    assert graph == f"[0:v]crop=1920:804:0:138,{NATIVE_SCALE_FILTER}[v]"
+    assert "crop=1080:1920" not in graph
 
 
 def test_render_command_keeps_audio_encoding_and_stable_times():
@@ -375,7 +472,8 @@ def test_render_clip_uses_detected_crop_and_skips_srt(tmp_path, monkeypatch):
     assert result == output
     assert output.read_bytes() == b"rendered-clip"
     assert "crop=1920:804:0:138" in graph
-    assert "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920" in graph
+    assert "min(1920,iw)" in graph
+    assert "1080:1920" not in graph
     assert "subtitles" not in graph
     assert "drawtext" not in graph
     assert list(tmp_path.glob("*.srt")) == []
@@ -425,9 +523,9 @@ def test_render_clip_fills_frame_and_removes_baked_letterbox(tmp_path):
     crops = parse_cropdetect_output(detect.stderr)
 
     assert crop == (1920, 804, 0, 138)
-    assert probe.stdout.strip() == "1080,1920"
+    assert probe.stdout.strip() == "1920,804"
     assert crops
-    assert crops[-1] == (1080, 1920, 0, 0)
+    assert crops[-1] == (1920, 804, 0, 0)
     audio = subprocess.run(
         [
             "ffprobe", "-v", "error", "-select_streams", "a:0",
@@ -461,7 +559,9 @@ def test_render_clip_falls_back_to_full_frame_when_cropdetect_fails(tmp_path, mo
     )
 
     graph = commands[0][commands[0].index("-filter_complex") + 1]
-    assert graph == "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v]"
+    from reels.render import NATIVE_SCALE_FILTER
+
+    assert graph == f"[0:v]{NATIVE_SCALE_FILTER}[v]"
 
 
 def test_ffmpeg_failure_includes_stderr_tail(monkeypatch):

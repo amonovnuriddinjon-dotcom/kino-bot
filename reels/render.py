@@ -1,4 +1,4 @@
-"""1080x1920 vertikal kadrni to'ldiradigan lavha tayyorlash."""
+"""Qora hoshiyani kesib, kinoning o'z nisbatida lavha tayyorlash."""
 from __future__ import annotations
 
 import logging
@@ -16,6 +16,12 @@ CROPDETECT_MIN_RATIO = 0.5
 CROPDETECT_FULL_FRAME_SLACK = 8
 CROP_RE = re.compile(r"crop=(\d+):(\d+):(\d+):(\d+)")
 CropBox = tuple[int, int, int, int]
+# Kenglik 1920 dan oshmasin; landshaft balandligi 1080 dan oshmasin. Nisbat saqlanadi, o'lcham juft.
+NATIVE_SCALE_FILTER = (
+    "scale=w='min(1920,iw)':h='if(gte(iw,ih),min(1080,ih),-2)'"
+    ":force_original_aspect_ratio=decrease,"
+    "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+)
 
 
 def round_even(value: int) -> int:
@@ -150,8 +156,7 @@ def build_clip_filter(crop: CropBox | None = None) -> str:
     if crop is not None:
         width, height, left, top = crop
         filters.append(f"crop={width}:{height}:{left}:{top}")
-    filters.append("scale=1080:1920:force_original_aspect_ratio=increase")
-    filters.append("crop=1080:1920")
+    filters.append(NATIVE_SCALE_FILTER)
     return "[0:v]" + ",".join(filters) + "[v]"
 
 
