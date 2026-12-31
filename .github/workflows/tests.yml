@@ -42,6 +42,8 @@ jobs:
         run: python -m pytest -q
       - name: Sinov bazasini migratsiya qilish
         env:
+          BOT_TOKEN: "123456:ci-test-token"
+          ADMIN_IDS: "1"
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kino_source
         run: alembic upgrade head
       - name: Tiklash uchun nazorat ma'lumotini kiritish
