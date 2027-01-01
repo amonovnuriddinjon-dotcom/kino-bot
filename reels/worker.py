@@ -769,7 +769,17 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             scenes=payload.get("scene_notes") or [],
             crop_ratio=settings.reels_crop_ratio,
             subtitles=settings.reels_subtitles,
+            tts_engine=settings.reels_tts_engine,
+            gemini_key=settings.gemini_api_key,
+            groq_key=settings.groq_api_key,
+            tts_model=settings.gemini_tts_model,
+            tts_fallback_model=settings.gemini_tts_fallback_model,
+            tts_voice=settings.gemini_tts_voice,
         )
+        voice_used = "noma'lum"
+        voice_file = work / "tts-voice.txt"
+        if voice_file.exists():
+            voice_used = voice_file.read_text(encoding="utf-8").strip() or voice_used
         pipeline = str(payload.get("pipeline") or "noma'lum")
         qa = await _store_quality_and_lessons(
             sessionmaker, settings, job_id, code, output, work, commentary, pipeline,
@@ -791,7 +801,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             cover = None
         caption = texts.REELS_COMMENTARY_CAPTION.format(
             title=html.quote(title), code=code, seconds=90,
-        ) + f"\nYo'l: {html.quote(pipeline)}\nQA: {score_text}"
+        ) + f"\nYo'l: {html.quote(pipeline)}\nOvoz: {html.quote(voice_used)}\nQA: {score_text}"
         await _deliver_clip_to_admins(
             job_id, sessionmaker, bot, settings.admins, 3, output, caption
         )
@@ -816,7 +826,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
         await _notify_admins(
             bot, settings.admins,
             texts.REELS_COMMENTARY_COMPLETED.format(title=html.quote(title), code=code)
-            + f"\nYo'l: {pipeline}. QA: {score_text}. Baholang:\n\n"
+            + f"\nYo'l: {pipeline}. Ovoz: {voice_used}. QA: {score_text}. Baholang:\n\n"
             + html.quote(instagram_caption),
             _feedback_keyboard(job_id),
         )
