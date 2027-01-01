@@ -12,10 +12,11 @@ from pathlib import Path
 from reels.render import detect_letterbox_crop, run_ffmpeg
 from reels.shots import HARD_MAX_SHOT, pick_shots_for_segment
 from reels.subtitles import (
-    build_subtitle_filter,
+    build_ass_filter,
     chunk_words,
+    narration_subtitle_words,
     shift_chunks,
-    words_from_boundaries,
+    write_ass_file,
 )
 from reels.tts import DEFAULT_PITCH, DEFAULT_RATE, synthesize_commentary
 
@@ -259,6 +260,64 @@ def _silence(path: Path, seconds: float) -> Path:
     return path
 
 
+def _media_ready(path: Path, expected: float | None = None) -> bool:
+    if not path.exists() or path.stat().st_size < 1024:
+        return False
+    if expected is None:
+        return True
+    try:
+        return abs(_duration(path) - expected) <= 0.2
+    except Exception:
+        return False
+
+
+def _mix_commentary(
+    silent_video: Path,
+    narration: Path,
+    movie_bed: Path | None,
+    music: Path,
+    mixed: Path,
+    subtitle_filter: str | None,
+) -> None:
+    inputs = ["-i", str(silent_video), "-i", str(narration)]
+    filter_parts = []
+    if movie_bed is not None:
+        inputs.extend(["-i", str(movie_bed)])
+        filter_parts.append(f"[2:a]volume={MOVIE_AUDIO_VOLUME}[movie]")
+        filter_parts.append("[movie][1:a]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=250[ducked]")
+        voice_label = "[1:a]"
+        bed_label = "[ducked]"
+    else:
+        voice_label = "[1:a]"
+        bed_label = None
+    inputs.extend(["-i", str(music)])
+    music_index = 3 if movie_bed is not None else 2
+    filter_parts.append(f"[{music_index}:a]volume={MUSIC_VOLUME}[music]")
+    if bed_label:
+        filter_parts.append(
+            f"{voice_label}{bed_label}[music]amix=inputs=3:duration=first:dropout_transition=0,"
+            "loudnorm=I=-14:LRA=11:TP=-1.5[a]"
+        )
+    else:
+        filter_parts.append(
+            f"{voice_label}[music]amix=inputs=2:duration=first:dropout_transition=0,"
+            "loudnorm=I=-14:LRA=11:TP=-1.5[a]"
+        )
+    if subtitle_filter:
+        filter_parts.append(f"[0:v]{subtitle_filter}[v]")
+        video_map = "[v]"
+    else:
+        video_map = "0:v:0"
+    _run([
+        "ffmpeg", "-y", *inputs,
+        "-filter_complex", ";".join(filter_parts),
+        "-map", video_map, "-map", "[a]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+        "-c:a", "aac", "-b:a", "128k", "-shortest",
+        "-movflags", "+faststart", str(mixed),
+    ])
+
+
 async def render_commentary_video(
     video: Path,
     items: list[dict],
@@ -294,23 +353,25 @@ async def render_commentary_video(
             start = float(shot["boshi"])
             hold = min(HARD_MAX_SHOT, max(0.4, shot_voice))
             cut = work / f"shot-{index:02}-{shot_index:02}.mp4"
-            await asyncio.to_thread(_run, [
-                "ffmpeg", "-y", "-stream_loop", "-1", "-ss", f"{start:.3f}", "-t", f"{hold:.3f}",
-                "-i", str(video), "-vf", picture, "-an", "-t", f"{hold:.3f}",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-                "-movflags", "+faststart", str(cut),
-            ])
+            if not _media_ready(cut, hold):
+                await asyncio.to_thread(_run, [
+                    "ffmpeg", "-y", "-stream_loop", "-1", "-ss", f"{start:.3f}", "-t", f"{hold:.3f}",
+                    "-i", str(video), "-vf", picture, "-an", "-t", f"{hold:.3f}",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+                    "-movflags", "+faststart", str(cut),
+                ])
             video_parts.append(cut)
             audio_cut = work / f"shot-{index:02}-{shot_index:02}.m4a"
-            await asyncio.to_thread(_run, [
-                "ffmpeg", "-y", "-stream_loop", "-1", "-ss", f"{start:.3f}", "-t", f"{hold:.3f}",
-                "-i", str(video), "-vn", "-t", f"{hold:.3f}", "-c:a", "aac", "-b:a", "96k",
-                str(audio_cut),
-            ])
+            if not _media_ready(audio_cut, hold):
+                await asyncio.to_thread(_run, [
+                    "ffmpeg", "-y", "-stream_loop", "-1", "-ss", f"{start:.3f}", "-t", f"{hold:.3f}",
+                    "-i", str(video), "-vn", "-t", f"{hold:.3f}", "-c:a", "aac", "-b:a", "96k",
+                    str(audio_cut),
+                ])
             movie_audio_parts.append(audio_cut)
         narration_parts.append(voice)
         text = narration_text(item, index, total, movie_code)
-        words = words_from_boundaries(word_bounds, text, voice_duration)
+        words = narration_subtitle_words(text, word_bounds, voice_duration)
         subtitle_chunks.extend(shift_chunks(chunk_words(words), timeline))
         timeline += voice_duration
         if gap > 0:
@@ -318,15 +379,17 @@ async def render_commentary_video(
             _silence(silence, gap)
             narration_parts.append(silence)
             gap_video = work / f"gap-{index:02}.mp4"
-            await asyncio.to_thread(_run, [
-                "ffmpeg", "-y", "-f", "lavfi",
-                "-i", f"color=c=black:s={FRAME_WIDTH}x{FRAME_HEIGHT}:d={gap:.3f}:r=25",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p",
-                str(gap_video),
-            ])
+            if not _media_ready(gap_video, gap):
+                await asyncio.to_thread(_run, [
+                    "ffmpeg", "-y", "-f", "lavfi",
+                    "-i", f"color=c=black:s={FRAME_WIDTH}x{FRAME_HEIGHT}:d={gap:.3f}:r=25",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p",
+                    str(gap_video),
+                ])
             video_parts.append(gap_video)
             gap_audio = work / f"gap-movie-{index:02}.m4a"
-            _silence(gap_audio, gap)
+            if not _media_ready(gap_audio, gap):
+                _silence(gap_audio, gap)
             movie_audio_parts.append(gap_audio)
             timeline += gap
 
@@ -351,38 +414,25 @@ async def render_commentary_video(
     generate_music_bed(mood_from_items(items), timeline + 0.5, music)
 
     mixed = work / "commentary-mix.mp4"
-    inputs = ["-i", str(silent_video), "-i", str(narration)]
-    filter_parts = []
-    if movie_bed is not None:
-        inputs.extend(["-i", str(movie_bed)])
-        filter_parts.append(f"[2:a]volume={MOVIE_AUDIO_VOLUME}[movie]")
-        filter_parts.append("[movie][1:a]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=250[ducked]")
-        voice_label = "[1:a]"
-        bed_label = "[ducked]"
-    else:
-        voice_label = "[1:a]"
-        bed_label = None
-    inputs.extend(["-i", str(music)])
-    music_index = 3 if movie_bed is not None else 2
-    filter_parts.append(f"[{music_index}:a]volume={MUSIC_VOLUME}[music]")
-    if bed_label:
-        filter_parts.append(f"{voice_label}{bed_label}[music]amix=inputs=3:duration=first:dropout_transition=0,loudnorm=I=-14:LRA=11:TP=-1.5[a]")
-    else:
-        filter_parts.append(f"{voice_label}[music]amix=inputs=2:duration=first:dropout_transition=0,loudnorm=I=-14:LRA=11:TP=-1.5[a]")
-
+    subtitle_filter = None
     if subtitles and subtitle_chunks:
-        filter_parts.append(f"[0:v]{build_subtitle_filter(subtitle_chunks)}[v]")
-        video_map = "[v]"
-    else:
-        video_map = "0:v:0"
-    await asyncio.to_thread(_run, [
-        "ffmpeg", "-y", *inputs,
-        "-filter_complex", ";".join(filter_parts),
-        "-map", video_map, "-map", "[a]",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-        "-c:a", "aac", "-b:a", "128k", "-shortest",
-        "-movflags", "+faststart", str(mixed),
-    ])
+        try:
+            ass_path = write_ass_file(subtitle_chunks, work / "commentary.ass")
+            subtitle_filter = build_ass_filter(ass_path)
+        except Exception:
+            log.warning("Subtitr fayli yozilmadi; video subtitorsiz davom etadi.", exc_info=True)
+            subtitle_filter = None
+    try:
+        await asyncio.to_thread(
+            _mix_commentary, silent_video, narration, movie_bed, music, mixed, subtitle_filter,
+        )
+    except Exception:
+        if not subtitle_filter:
+            raise
+        log.warning("Subtitr yozish muvaffaqiyatsiz; video subtitorsiz qayta yig'iladi.", exc_info=True)
+        await asyncio.to_thread(
+            _mix_commentary, silent_video, narration, movie_bed, music, mixed, None,
+        )
     mixed.replace(output)
     if output.stat().st_size > 49 * 1024 * 1024:
         smaller = output.with_name(output.stem + "-small.mp4")

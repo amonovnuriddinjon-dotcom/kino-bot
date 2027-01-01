@@ -210,9 +210,11 @@ def cleanup_job_work(job_id: int, kind: str, keep_source: bool = False) -> None:
         return
     source = work / "source.mp4"
     tts_cache = work / "tts-cache"
+    scene_notes = work / "scene_notes.json"
     if keep_source and source.exists() and source.stat().st_size > 0:
+        keep_names = {source.name, tts_cache.name, scene_notes.name}
         for child in work.iterdir():
-            if child == source or child == tts_cache:
+            if child.name in keep_names or child.name.startswith(("shot-", "gap-")):
                 continue
             if child.is_dir():
                 shutil.rmtree(child, ignore_errors=True)
