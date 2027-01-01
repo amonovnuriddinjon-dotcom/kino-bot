@@ -1,0 +1,6 @@
+cache/
+output/
+history.sqlite
+__pycache__/
+*.pyc
+.pytest_cache/

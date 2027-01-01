@@ -1,0 +1,24 @@
+{
+  "id": "clubs",
+  "kind": "brand",
+  "titles": ["WHICH CLUB WINS?", "REAL MADRID VS BARCA", "BEST FOOTBALL CLUB?"],
+  "hashtags": ["#football", "#ucl", "#realmadrid", "#barcelona", "#premierleague", "#clubs"],
+  "entries": [
+    {"name": "Real Madrid", "color": "#FEBE10", "image": "Real Madrid CF"},
+    {"name": "Barcelona", "color": "#A50044", "image": "FC Barcelona"},
+    {"name": "Man City", "color": "#6CABDD", "image": "Manchester City F.C."},
+    {"name": "Liverpool", "color": "#C8102E", "image": "Liverpool F.C."},
+    {"name": "Bayern", "color": "#DC052D", "image": "FC Bayern Munich"},
+    {"name": "PSG", "color": "#004170", "image": "Paris Saint-Germain FC"},
+    {"name": "Man United", "color": "#DA291C", "image": "Manchester United F.C."},
+    {"name": "Chelsea", "color": "#034694", "image": "Chelsea F.C."},
+    {"name": "Arsenal", "color": "#EF0107", "image": "Arsenal F.C."},
+    {"name": "Juventus", "color": "#000000", "image": "Juventus FC"},
+    {"name": "Inter", "color": "#010E80", "image": "Inter Milan"},
+    {"name": "Milan", "color": "#FB090B", "image": "AC Milan"},
+    {"name": "Dortmund", "color": "#FDE100", "image": "Borussia Dortmund"},
+    {"name": "Atletico", "color": "#CB3524", "image": "Atlético Madrid"},
+    {"name": "Tottenham", "color": "#132257", "image": "Tottenham Hotspur F.C."},
+    {"name": "Napoli", "color": "#12A0D7", "image": "SSC Napoli"}
+  ]
+}

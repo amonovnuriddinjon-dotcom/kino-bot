@@ -1,0 +1,24 @@
+{
+  "id": "fastfood",
+  "kind": "brand",
+  "titles": ["WHICH FAST FOOD WINS?", "MCDONALD'S VS KFC", "BEST FAST FOOD?"],
+  "hashtags": ["#fastfood", "#mcdonalds", "#kfc", "#food", "#burger", "#pizza"],
+  "entries": [
+    {"name": "McDonald's", "color": "#FFC72C", "image": "McDonald's"},
+    {"name": "KFC", "color": "#F40027", "image": "KFC"},
+    {"name": "Burger King", "color": "#D62300", "image": "Burger King"},
+    {"name": "Subway", "color": "#008C15", "image": "Subway (restaurant)"},
+    {"name": "Domino's", "color": "#0B648F", "image": "Domino's"},
+    {"name": "Pizza Hut", "color": "#EE3124", "image": "Pizza Hut"},
+    {"name": "Wendy's", "color": "#E2203D", "image": "Wendy's"},
+    {"name": "Taco Bell", "color": "#702082", "image": "Taco Bell"},
+    {"name": "Starbucks", "color": "#00704A", "image": "Starbucks"},
+    {"name": "Dunkin", "color": "#FF671F", "image": "Dunkin'"},
+    {"name": "Chipotle", "color": "#A81612", "image": "Chipotle Mexican Grill"},
+    {"name": "Popeyes", "color": "#F15A22", "image": "Popeyes"},
+    {"name": "Five Guys", "color": "#ED174F", "image": "Five Guys"},
+    {"name": "Shake Shack", "color": "#3E7C17", "image": "Shake Shack"},
+    {"name": "Papa John's", "color": "#006B3F", "image": "Papa Johns"},
+    {"name": "Sonic", "color": "#FFD100", "image": "Sonic Drive-In"}
+  ]
+}

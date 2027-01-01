@@ -1,0 +1,28 @@
+{
+  "id": "footballers",
+  "kind": "people",
+  "titles": ["BEST BALLON D'OR?", "WHO IS THE GOAT?", "MESSI OR RONALDO?"],
+  "hashtags": ["#football", "#soccer", "#ballondor", "#messi", "#ronaldo", "#fifa"],
+  "entries": [
+    {"name": "Messi", "color": "#6EC1E4", "image": "Lionel Messi"},
+    {"name": "Ronaldo", "color": "#E10600", "image": "Cristiano Ronaldo"},
+    {"name": "Neymar", "color": "#FFDF00", "image": "Neymar"},
+    {"name": "Mbappe", "color": "#002395", "image": "Kylian Mbappé"},
+    {"name": "Haaland", "color": "#6CABDD", "image": "Erling Haaland"},
+    {"name": "Modric", "color": "#C8102E", "image": "Luka Modrić"},
+    {"name": "Benzema", "color": "#FEBE10", "image": "Karim Benzema"},
+    {"name": "Lewandowski", "color": "#DC052D", "image": "Robert Lewandowski"},
+    {"name": "Salah", "color": "#C8102E", "image": "Mohamed Salah"},
+    {"name": "De Bruyne", "color": "#6CABDD", "image": "Kevin De Bruyne"},
+    {"name": "Vinicius", "color": "#FEBE10", "image": "Vinícius Júnior"},
+    {"name": "Bellingham", "color": "#FFFFFF", "image": "Jude Bellingham"},
+    {"name": "Kane", "color": "#132257", "image": "Harry Kane"},
+    {"name": "Pedri", "color": "#A50044", "image": "Pedri"},
+    {"name": "Yamal", "color": "#EDBB00", "image": "Lamine Yamal"},
+    {"name": "Zidane", "color": "#0055A4", "image": "Zinedine Zidane"},
+    {"name": "Ronaldinho", "color": "#009C3B", "image": "Ronaldinho"},
+    {"name": "Ronaldo Nazario", "color": "#FFDF00", "image": "Ronaldo (Brazilian footballer)"},
+    {"name": "Henry", "color": "#EF0107", "image": "Thierry Henry"},
+    {"name": "Iniesta", "color": "#A50044", "image": "Andrés Iniesta"}
+  ]
+}

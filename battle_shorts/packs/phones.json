@@ -1,0 +1,24 @@
+{
+  "id": "phones",
+  "kind": "brand",
+  "titles": ["WHICH PHONE BRAND WINS?", "IPHONE VS SAMSUNG", "BEST TECH BRAND?"],
+  "hashtags": ["#phones", "#iphone", "#samsung", "#tech", "#android", "#apple"],
+  "entries": [
+    {"name": "Apple", "color": "#A2AAAD", "image": "Apple Inc."},
+    {"name": "Samsung", "color": "#1428A0", "image": "Samsung"},
+    {"name": "Xiaomi", "color": "#FF6900", "image": "Xiaomi"},
+    {"name": "Google", "color": "#4285F4", "image": "Google"},
+    {"name": "Huawei", "color": "#CF0A2C", "image": "Huawei"},
+    {"name": "OnePlus", "color": "#F5010C", "image": "OnePlus"},
+    {"name": "Sony", "color": "#000000", "image": "Sony"},
+    {"name": "Oppo", "color": "#1BA784", "image": "Oppo"},
+    {"name": "Vivo", "color": "#415FFF", "image": "Vivo (technology company)"},
+    {"name": "Nothing", "color": "#FFFFFF", "image": "Nothing (company)"},
+    {"name": "Motorola", "color": "#5C2D91", "image": "Motorola Mobility"},
+    {"name": "Nokia", "color": "#124191", "image": "Nokia"},
+    {"name": "Asus", "color": "#00539B", "image": "Asus"},
+    {"name": "Realme", "color": "#FFC915", "image": "Realme"},
+    {"name": "Honor", "color": "#00A0E9", "image": "Honor (brand)"},
+    {"name": "Microsoft", "color": "#737373", "image": "Microsoft"}
+  ]
+}
