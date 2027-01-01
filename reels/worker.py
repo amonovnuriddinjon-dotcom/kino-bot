@@ -31,6 +31,7 @@ from reels.select_clips import choose_clips
 from reels.transcribe import transcribe_to_uzbek
 from reels.script import generate_commentary
 from reels.render_commentary import render_commentary_video
+from reels.vision import describe_movie_scenes, load_cached_scene_notes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("reels.worker")
@@ -346,9 +347,9 @@ async def _process_download(job_id: int, sessionmaker, client, settings, bot: Bo
                 await _notify_admins(bot, settings.admins, texts.REELS_POST_FAILED)
     async with sessionmaker() as session:
         job = await session.get(ReelsJob, job_id)
-        job.turi = "lavha"
+        job.turi = "sharh"
         job.attempts = 0
-        job.payload = {"step": "transcribe"}
+        job.payload = {"step": "draft"}
         job.holat = "pending"
         job.worker_id = None
         job.locked_until = None
@@ -501,9 +502,22 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                     await session.commit()
             else:
                 segments = stored_segments
+            scene_notes = load_cached_scene_notes(work, payload)
+            if not scene_notes:
+                scene_notes = await asyncio.to_thread(
+                    describe_movie_scenes, video, work, settings.gemini_api_key,
+                    settings.gemini_model, duration, payload,
+                )
+            if scene_notes:
+                payload["scene_notes"] = scene_notes
+                async with sessionmaker() as session:
+                    job = await session.get(ReelsJob, job_id)
+                    job.payload = {**payload, "scene_notes": scene_notes}
+                    await session.commit()
             commentary = await asyncio.to_thread(
                 generate_commentary, segments, duration, settings.deepseek_api_key,
                 settings.deepseek_model, str(payload.get("plot_context", "")),
+                scene_notes,
             )
             async with sessionmaker() as session:
                 job = await session.get(ReelsJob, job_id)
@@ -511,6 +525,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                     **payload,
                     "step": "awaiting_commentary_approval",
                     "commentary": commentary,
+                    "scene_notes": scene_notes,
                 }
                 if settings.reels_auto_approve:
                     apply_commentary_approval(job, processing=True)
