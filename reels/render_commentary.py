@@ -10,7 +10,8 @@ import subprocess
 from pathlib import Path
 
 from reels.render import detect_letterbox_crop, run_ffmpeg
-from reels.shots import HARD_MAX_SHOT, pick_shots_for_segment
+from reels.detect import probe_duration
+from reels.shots import fit_shots_to_voice, pick_shots_for_segment
 from reels.subtitles import (
     build_ass_filter,
     chunk_words,
@@ -333,6 +334,7 @@ async def render_commentary_video(
     items, voices, durations, bounds, _rate = await fit_commentary_audio(items, work, movie_code)
     letterbox = detect_letterbox_crop(video, 0.0, min(8.0, max(durations) if durations else 4.0))
     picture = build_commentary_filter(letterbox, parse_crop_ratio(crop_ratio))
+    movie_duration = probe_duration(video)
     used_scenes: set[int] = set()
     video_parts: list[Path] = []
     movie_audio_parts: list[Path] = []
@@ -348,10 +350,10 @@ async def render_commentary_video(
         shots = pick_shots_for_segment(item, scenes or [], used_scenes, voice_duration)
         if not shots:
             shots = [{"id": -1, "boshi": float(item["boshi"]), "oxiri": float(item["oxiri"])}]
-        shot_voice = voice_duration / len(shots)
+        shots = fit_shots_to_voice(shots, voice_duration, movie_duration)
         for shot_index, shot in enumerate(shots, 1):
             start = float(shot["boshi"])
-            hold = min(HARD_MAX_SHOT, max(0.4, shot_voice))
+            hold = max(0.4, float(shot["oxiri"]) - start)
             cut = work / f"shot-{index:02}-{shot_index:02}.mp4"
             if not _media_ready(cut, hold):
                 await asyncio.to_thread(_run, [

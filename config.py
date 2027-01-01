@@ -35,8 +35,10 @@ class Settings(BaseSettings):
     reels_auto_approve: bool = True
     reels_subtitles: bool = True
     reels_crop_ratio: str = "4:3"
+    reels_story_part_minutes: float = 40.0
+    reels_deepseek_polish: bool = True
 
-    @field_validator("reels_auto_approve", "reels_subtitles", mode="before")
+    @field_validator("reels_auto_approve", "reels_subtitles", "reels_deepseek_polish", mode="before")
     @classmethod
     def parse_reels_flags(cls, value):
         if value is None or value == "":

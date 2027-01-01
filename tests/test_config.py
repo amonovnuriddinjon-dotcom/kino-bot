@@ -60,3 +60,6 @@ def test_reels_subtitle_and_crop_defaults():
     assert settings.reels_subtitles is True
     assert settings.reels_crop_ratio == "4:3"
     assert make_settings(reels_subtitles="false").reels_subtitles is False
+    assert settings.reels_story_part_minutes == 40
+    assert settings.reels_deepseek_polish is True
+    assert make_settings(reels_deepseek_polish="false").reels_deepseek_polish is False

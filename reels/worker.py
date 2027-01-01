@@ -29,7 +29,7 @@ from reels.queue import claim_next_job, extend_lease, fail_or_retry
 from reels.render import render_clip
 from reels.select_clips import choose_clips
 from reels.transcribe import transcribe_to_uzbek
-from reels.script import generate_commentary
+from reels.script import generate_commentary, generate_story_from_video
 from reels.render_commentary import render_commentary_video
 from reels.vision import describe_movie_scenes, load_cached_scene_notes
 
@@ -486,72 +486,118 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
         duration = await asyncio.to_thread(probe_duration, video)
 
         if step in {"draft", "rewrite"}:
-            stored_segments = list(transcript.segments or []) if transcript else []
-            last_timestamp = float(stored_segments[-1].get("end", 0)) if stored_segments else 0.0
-            # Old 5-minute approval preview is not a complete transcript; obtain the full movie text.
-            needs_full_transcript = not stored_segments or last_timestamp < duration * 0.7
-            if needs_full_transcript:
-                segments = await transcribe_to_uzbek(
-                    video, work, settings.groq_api_key, settings.deepseek_api_key,
-                    settings.deepseek_model,
-                    gemini_key=settings.gemini_api_key, gemini_model=settings.gemini_model,
-                )
-                async with sessionmaker() as session:
-                    transcript = await session.get(Transcript, code)
-                    if transcript is None:
-                        session.add(Transcript(movie_id=code, segments=segments))
-                    else:
-                        transcript.segments = segments
-                    await session.commit()
-            else:
-                segments = stored_segments
-            scene_notes = load_cached_scene_notes(work, payload)
-            if not scene_notes:
-                scene_notes = await asyncio.to_thread(
-                    describe_movie_scenes, video, work, settings.gemini_api_key,
-                    settings.gemini_model, duration, payload,
-                )
-            if scene_notes:
-                payload["scene_notes"] = scene_notes
+            commentary = None
+            if settings.gemini_api_key:
+                try:
+                    commentary = await asyncio.to_thread(
+                        generate_story_from_video,
+                        video, work, duration, settings.gemini_api_key, settings.gemini_model,
+                        str(payload.get("plot_context", "")),
+                        settings.reels_story_part_minutes,
+                        settings.deepseek_api_key, settings.deepseek_model,
+                        settings.reels_deepseek_polish,
+                    )
+                    payload["scene_notes"] = payload.get("scene_notes") or []
+                except Exception:
+                    log.exception("Gemini video sharhi ishlamadi; transkript va kadrlar zaxirasiga o'tiladi.")
+                    commentary = None
+            if commentary:
                 async with sessionmaker() as session:
                     job = await session.get(ReelsJob, job_id)
-                    job.payload = {**payload, "scene_notes": scene_notes}
+                    job.payload = {
+                        **payload,
+                        "step": "awaiting_commentary_approval",
+                        "commentary": commentary,
+                    }
+                    if settings.reels_auto_approve:
+                        apply_commentary_approval(job, processing=True)
+                    else:
+                        job.holat = "waiting_approval"
+                        job.attempts = 0
+                        job.worker_id = None
+                        job.locked_until = None
+                        job.error_message = None
                     await session.commit()
-            commentary = await asyncio.to_thread(
-                generate_commentary, segments, duration, settings.deepseek_api_key,
-                settings.deepseek_model, str(payload.get("plot_context", "")),
-                scene_notes,
-            )
-            async with sessionmaker() as session:
-                job = await session.get(ReelsJob, job_id)
-                job.payload = {
-                    **payload,
-                    "step": "awaiting_commentary_approval",
-                    "commentary": commentary,
-                    "scene_notes": scene_notes,
-                }
                 if settings.reels_auto_approve:
-                    apply_commentary_approval(job, processing=True)
+                    await _notify_admins(
+                        bot, settings.admins,
+                        texts.REELS_AUTO_PREPARING.format(title=html.quote(title)),
+                    )
+                    payload = {**payload, "step": "render_commentary", "commentary": commentary}
+                    step = "render_commentary"
                 else:
-                    job.holat = "waiting_approval"
-                    job.attempts = 0
-                    job.worker_id = None
-                    job.locked_until = None
-                    job.error_message = None
-                await session.commit()
-            if settings.reels_auto_approve:
-                await _notify_admins(
-                    bot, settings.admins,
-                    texts.REELS_AUTO_PREPARING.format(title=html.quote(title)),
+                    await _notify_admins(
+                        bot, settings.admins, _commentary_preview(commentary, job_id),
+                        _commentary_keyboard(job_id),
+                    )
+                    return
+            if not commentary:
+                stored_segments = list(transcript.segments or []) if transcript else []
+                last_timestamp = float(stored_segments[-1].get("end", 0)) if stored_segments else 0.0
+                # Old 5-minute approval preview is not a complete transcript; obtain the full movie text.
+                needs_full_transcript = not stored_segments or last_timestamp < duration * 0.7
+                if needs_full_transcript:
+                    segments = await transcribe_to_uzbek(
+                        video, work, settings.groq_api_key, settings.deepseek_api_key,
+                        settings.deepseek_model,
+                        gemini_key=settings.gemini_api_key, gemini_model=settings.gemini_model,
+                    )
+                    async with sessionmaker() as session:
+                        transcript = await session.get(Transcript, code)
+                        if transcript is None:
+                            session.add(Transcript(movie_id=code, segments=segments))
+                        else:
+                            transcript.segments = segments
+                        await session.commit()
+                else:
+                    segments = stored_segments
+                scene_notes = load_cached_scene_notes(work, payload)
+                if not scene_notes:
+                    scene_notes = await asyncio.to_thread(
+                        describe_movie_scenes, video, work, settings.gemini_api_key,
+                        settings.gemini_model, duration, payload,
+                    )
+                if scene_notes:
+                    payload["scene_notes"] = scene_notes
+                    async with sessionmaker() as session:
+                        job = await session.get(ReelsJob, job_id)
+                        job.payload = {**payload, "scene_notes": scene_notes}
+                        await session.commit()
+                commentary = await asyncio.to_thread(
+                    generate_commentary, segments, duration, settings.deepseek_api_key,
+                    settings.deepseek_model, str(payload.get("plot_context", "")),
+                    scene_notes,
                 )
-                payload = {**payload, "step": "render_commentary", "commentary": commentary}
-                step = "render_commentary"
-            else:
-                await _notify_admins(
-                    bot, settings.admins, _commentary_preview(commentary, job_id),
-                    _commentary_keyboard(job_id),
-                )
-                return
+                async with sessionmaker() as session:
+                    job = await session.get(ReelsJob, job_id)
+                    job.payload = {
+                        **payload,
+                        "step": "awaiting_commentary_approval",
+                        "commentary": commentary,
+                        "scene_notes": scene_notes,
+                    }
+                    if settings.reels_auto_approve:
+                        apply_commentary_approval(job, processing=True)
+                    else:
+                        job.holat = "waiting_approval"
+                        job.attempts = 0
+                        job.worker_id = None
+                        job.locked_until = None
+                        job.error_message = None
+                    await session.commit()
+                if settings.reels_auto_approve:
+                    await _notify_admins(
+                        bot, settings.admins,
+                        texts.REELS_AUTO_PREPARING.format(title=html.quote(title)),
+                    )
+                    payload = {**payload, "step": "render_commentary", "commentary": commentary}
+                    step = "render_commentary"
+                else:
+                    await _notify_admins(
+                        bot, settings.admins, _commentary_preview(commentary, job_id),
+                        _commentary_keyboard(job_id),
+                    )
+                    return
 
         if step != "render_commentary":
             raise RuntimeError(f"Noma'lum sharhli Reels bosqichi: {step}")

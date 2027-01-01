@@ -1021,8 +1021,8 @@ def test_pick_shots_matches_sentence_and_avoids_reuse():
         scenes, used, 4.0,
     )
 
-    assert 2 <= len(first) <= 4
-    assert all(shot["oxiri"] - shot["boshi"] <= HARD_MAX_SHOT for shot in first + second)
+    assert 1 <= len(first) <= 2
+    assert all(3.0 <= shot["oxiri"] - shot["boshi"] <= HARD_MAX_SHOT + 0.05 for shot in first + second)
     assert {shot["id"] for shot in first}.isdisjoint({shot["id"] for shot in second})
     assert first[0]["boshi"] <= first[-1]["boshi"]
     assert 1 in used and 2 in used
@@ -1060,6 +1060,74 @@ def test_uzbek_apostrophes_are_normalized_for_display():
 
     assert normalize_uzbek_apostrophes("ko'ylakdagi bag`riga o‘zbek") == "ko‘ylakdagi bag‘riga o‘zbek"
     assert normalize_uzbek_apostrophes("san'at maʼno") == "san’at ma’no"
+
+
+def test_story_validator_rejects_frame_captions_and_accepts_plot():
+    from reels.script import validate_story_text
+
+    bad = (
+        "Qora ko'ylakdagi ayol bolani bag'riga bosmoqda. "
+        "Ekranda josus yugurmoqda. Kadrda mashina ko'rinmoqda. "
+        "Qizil kurtkali erkak eshikni ochmoqda."
+    )
+    with pytest.raises(ValueError, match="taqiqlangan|ko'rinish|-moqda"):
+        validate_story_text(bad)
+
+    good_sentences = [
+        "Josus ta'tilda ham oilasini himoya qilishi kerak, chunki eski dushmanlari uni topib olgan.",
+        "U xotiniga hech narsa demaydi, lekin xavf yaqinlashayotganini sezadi.",
+        "Shu payt notanish odamlar uy atrofida paydo bo'ladi va Josus ularni kuzatadi.",
+        "Xotini bolani olib chiqmoqchi bo'ladi, ammo yo'l to'silganini bilib qoladi.",
+        "Natijada Josus yashirinish o'rniga dushmanga qarshi chiqishga majbur bo'ladi.",
+        "U eski aloqalaridan yordam so'raydi, lekin kimdir uni sotib yuborgan bo'ladi.",
+        "Keyin oila qochishga urinadi, biroq ta'qibchilar orqadan yetib keladi.",
+        "Josus bolani qutqarish uchun o'zini xavfga qo'yadi va vaqt yutadi.",
+        "Endi u dushmanning asosiy odamiga yetib boradi, lekin tuzoq ochiladi.",
+        "Oxiri Josus tanlov oldida qoladi: oilasimi yoki o'z jonimi?",
+    ]
+    filler = " ".join(["Josus oilasini asrash uchun harakat qiladi"] * 8)
+    story = " ".join(good_sentences) + " " + filler
+    while len(story.split()) < 150:
+        story += " Josus xavfni sezadi va oilasini himoya qiladi."
+    words = story.split()
+    if len(words) > 210:
+        story = " ".join(words[:210])
+    assert validate_story_text(story)
+
+
+def test_fallback_shot_map_follows_timeline_and_dialogue():
+    from reels.script import fallback_shot_map
+
+    segments = [
+        {"boshi": 0, "oxiri": 10, "matn": "Josus oilasini himoya qiladi."},
+        {"boshi": 10, "oxiri": 20, "matn": "Dushman uyga yaqinlashadi."},
+        {"boshi": 20, "oxiri": 30, "matn": "Natijada Josus qochishga majbur bo'ladi."},
+    ]
+    scenes = [
+        {"id": 1, "start": 2.0, "end": 6.0, "description": "oilaviy uy"},
+        {"id": 2, "start": 8.0, "end": 12.0, "description": "josus eshik oldida"},
+        {"id": 3, "start": 18.0, "end": 22.0, "description": "notanish odamlar"},
+        {"id": 4, "start": 24.0, "end": 28.0, "description": "dushman yaqinlashadi"},
+        {"id": 5, "start": 34.0, "end": 38.0, "description": "qochish"},
+        {"id": 6, "start": 40.0, "end": 44.0, "description": "mashina"},
+    ]
+    transcript = [
+        {"start": 3.0, "end": 5.0, "text": "Josus oilasini himoya qiladi"},
+        {"start": 19.0, "end": 21.0, "text": "Dushman uyga yaqinlashadi"},
+        {"start": 35.0, "end": 37.0, "text": "Qochish kerak"},
+    ]
+    mapped = fallback_shot_map(segments, scenes, transcript, 45.0)
+    ids = [shot["id"] for item in mapped for shot in item["sahnalar"]]
+    starts = []
+    by_id = {scene["id"]: scene["start"] for scene in scenes}
+    for item in mapped:
+        assert 1 <= len(item["sahnalar"]) <= 2
+        starts.extend(by_id[shot["id"]] for shot in item["sahnalar"])
+    assert len(ids) == len(set(ids))
+    assert starts == sorted(starts)
+    for item in mapped:
+        for shot in item.get("shots") or []:
+            assert 3.0 <= shot["end"] - shot["start"] <= 7.05
 
 
 def test_subtitle_text_uses_narration_not_scene_description():
@@ -1115,4 +1183,63 @@ def test_ass_subtitles_render_special_characters(tmp_path):
     )
     assert result.returncode == 0, result.stderr[-1500:]
     assert output.exists() and output.stat().st_size > 1024
+
+
+def test_story_part_seconds_uses_first_part_and_cap():
+    from reels.story_part import story_part_seconds
+
+    assert story_part_seconds(600, 40) == pytest.approx(210.0)
+    assert story_part_seconds(90 * 60, 40) == pytest.approx(31.5 * 60)
+    assert story_part_seconds(180 * 60, 40) == pytest.approx(40 * 60)
+    assert story_part_seconds(120, 40) == pytest.approx(42.0)
+
+
+def test_parse_gemini_story_repairs_timestamps_and_order():
+    from reels.script import parse_gemini_story
+
+    sentences = [
+        "Josus ta'tilda ham oilasini himoya qilishi kerak, chunki eski dushmanlari uni topib olgan.",
+        "U xotiniga hech narsa demaydi, lekin xavf yaqinlashayotganini sezadi.",
+        "Shu payt notanish odamlar uy atrofida paydo bo'ladi va Josus ularni kuzatadi.",
+        "Xotini bolani olib chiqmoqchi bo'ladi, ammo yo'l to'silganini bilib qoladi.",
+        "Natijada Josus yashirinish o'rniga dushmanga qarshi chiqishga majbur bo'ladi.",
+        "U eski aloqalaridan yordam so'raydi, lekin kimdir uni sotib yuborgan bo'ladi.",
+        "Keyin oila qochishga urinadi, biroq ta'qibchilar orqadan yetib keladi.",
+        "Josus bolani qutqarish uchun o'zini xavfga qo'yadi va vaqt yutadi.",
+        "Endi u dushmanning asosiy odamiga yetib boradi, lekin tuzoq ochiladi.",
+        "Oxiri Josus tanlov oldida qoladi: oilasimi yoki o'z jonimi?",
+    ]
+    story = []
+    cursor = 0.0
+    for index, text in enumerate(sentences):
+        story.append({
+            "text": text,
+            "shots": [{"start": cursor - (4 if index == 3 else 0), "end": cursor + 1.2}],
+        })
+        cursor += 8.0
+    filler = " Josus oilasini asrash uchun harakat qiladi."
+    story[0]["text"] = story[0]["text"] + filler * 8
+    items = parse_gemini_story({"story": story}, 120.0)
+
+    assert 8 <= len(items) <= 20
+    previous = -1.0
+    for item in items:
+        assert item["shots"]
+        for shot in item["shots"]:
+            assert 0 <= shot["start"] < shot["end"] <= 120
+            assert 3.0 <= shot["end"] - shot["start"] <= 7.05
+            assert shot["start"] + 0.01 >= previous - 8.0
+            previous = shot["end"]
+    assert items[0]["boshi"] <= items[-1]["oxiri"]
+
+
+def test_fit_shots_extends_last_shot_instead_of_fast_cuts():
+    from reels.shots import fit_shots_to_voice
+
+    shots = [{"id": 1, "boshi": 10.0, "oxiri": 15.0}]
+    fitted = fit_shots_to_voice(shots, 9.0, 100.0)
+    assert len(fitted) == 1
+    assert fitted[0]["boshi"] == 10.0
+    assert fitted[0]["oxiri"] == pytest.approx(19.0)
+
 
