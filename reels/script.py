@@ -442,10 +442,10 @@ def fallback_shot_map(
                 continue
             start = float(scene.get("start", scene.get("boshi", 0.0)))
             end = float(scene.get("end", scene.get("oxiri", start + 5.0)))
-            if end - start > 7.0:
-                end = start + 7.0
-            if end - start < 3.0:
-                end = start + 3.0
+            if end - start > 4.0:
+                end = start + 4.0
+            if end - start < 1.5:
+                end = start + 1.5
             timed.append({"start": round(start, 3), "end": round(end, 3)})
         item["shots"] = timed
         mapped.append(item)
@@ -483,10 +483,10 @@ def apply_shot_matches(segments: list[dict], matches: list[dict], scenes: list[d
                 scene = by_id[sid]
                 start = float(scene.get("start", scene.get("boshi", 0.0)))
                 end = float(scene.get("end", scene.get("oxiri", start + 5.0)))
-                if end - start > 7.0:
-                    end = start + 7.0
-                if end - start < 3.0:
-                    end = start + 3.0
+                if end - start > 4.0:
+                    end = start + 4.0
+                if end - start < 1.5:
+                    end = start + 1.5
                 shots.append({"start": round(start, 3), "end": round(end, 3)})
         item["shots"] = shots
         updated.append(item)
@@ -676,15 +676,15 @@ def repair_story_shots(raw_shots: list, part_seconds: float, previous_end: float
             start = cursor
         if end <= start:
             end = min(part_seconds, start + 3.0)
-        if end - start < 3.0:
-            end = min(part_seconds, start + 3.0)
-        if end - start > 7.0:
-            end = start + 7.0
+        if end - start < 1.5:
+            end = min(part_seconds, start + 1.5)
+        if end - start > 4.0:
+            end = start + 4.0
         if end <= start:
             continue
         shots.append({"start": round(start, 3), "end": round(end, 3)})
         cursor = end
-        if len(shots) >= 2:
+        if len(shots) >= 4:
             break
     return shots
 
@@ -799,6 +799,8 @@ def write_story_from_notes(
 ) -> tuple[str, str]:
     prompt = (
         "Sen butun filmni sahna izohlari orqali bilasan. O'zbekcha (lotin) uzluksiz hikoya yoz. "
+        "Har gap keyin mos kadrga bog'lanadi: gapda aytilgan voqea o'sha vaqtdagi sahnada bo'lsin. "
+        "Kadr tavsifi yozma, lekin gap mazmuni timestampdagi voqeaga mos kelsin. "
         "Faqat filmning BIRINCHI QISMINI ayt: setup va birinchi konflikt. Oxirini ochma. "
         "Butun syujetni bilganing uchun voqealar izchil bo'lsin, lekin kechki sirni aytma. "
         "Kadr tavsifi, kiyim rangi, 'ekranda', 'ko'rinmoqda' taqiqlanadi. "
@@ -911,8 +913,9 @@ def place_shots_from_notes(
         if float(note.get("start", 0.0)) < part_seconds and not note.get("is_spoiler_late_plot")
     ]
     prompt = (
-        "Har bir sharh gapi uchun filmning birinchi qismidan 1–2 ta shot tanla. "
-        "Shot 3–7 soniya, start/end birinchi qism ichida, takror kadr yo'q, iloji boricha vaqt tartibida. "
+        "Har bir sharh gapi uchun filmning birinchi qismidan 1–4 ta shot tanla. "
+        "Har klip 1.5–4 soniya, gapda aytilgan narsani ko'rsatsin, start/end birinchi qism ichida, "
+        "takror kadr yo'q, iloji boricha vaqt tartibida. Tez hard-cut montaj. "
         "Yuz va harakat yaxshi, visual_quality yuqori bo'lsin. Qora kadr, titr, logo, suv belgisi, "
         "reklama (masalan YangiTV) tanlama. "
         "Faqat JSON: {\"matches\":[{\"index\":1,\"shots\":[{\"start\":1.0,\"end\":5.0}]}]}. "

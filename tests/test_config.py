@@ -69,3 +69,7 @@ def test_reels_subtitle_and_crop_defaults():
     assert settings.reels_tts_engine == "gemini"
     assert settings.gemini_tts_voice == "Charon"
     assert settings.gemini_tts_model == "gemini-3.8-flash-tts"
+    assert settings.reels_layout == "letterbox"
+    assert settings.reels_original_audio_volume == 0.05
+    assert settings.reels_bgm_volume == 0.12
+    assert settings.reels_bgm == "on"

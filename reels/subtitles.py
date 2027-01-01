@@ -9,11 +9,11 @@ FONT_CANDIDATES = (
 )
 APOSTROPHE_VARIANTS = {"'", "`", "´", "ʻ", "ʼ", "ʹ", "′", "‘", "’", "‛"}
 OG_LETTERS = set("oOgG")
-PLAY_RES_X = 720
-PLAY_RES_Y = 1280
-FONT_SIZE = 42
+PLAY_RES_X = 1080
+PLAY_RES_Y = 1920
+FONT_SIZE = 48
 OUTLINE = 4
-MARGIN_V = 160
+MARGIN_V = 220
 
 
 def subtitle_font() -> str:
@@ -181,6 +181,7 @@ def write_ass_file(
     output: Path,
     hook_text: str = "",
     hook_seconds: float = 2.5,
+    title_text: str = "",
 ) -> Path:
     output.parent.mkdir(parents=True, exist_ok=True)
     fontname = subtitle_fontname()
@@ -190,6 +191,10 @@ def write_ass_file(
         from reels.hook import hook_font_size, wrap_hook_lines
         hook_lines = wrap_hook_lines(hook_text, max_lines=3, max_chars=18)
         hook_size = hook_font_size(hook_lines, PLAY_RES_X)
+    title_lines = []
+    if title_text:
+        from reels.hook import wrap_hook_lines
+        title_lines = wrap_hook_lines(title_text, max_lines=2, max_chars=22)
     lines = [
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -208,7 +213,11 @@ def write_ass_file(
         ),
         (
             f"Style: Hook,{fontname},{hook_size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
-            f"-1,0,0,0,100,100,0,0,3,6,0,8,40,40,170,1"
+            f"-1,0,0,0,100,100,0,0,3,6,0,8,40,40,220,1"
+        ),
+        (
+            f"Style: Title,{fontname},42,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+            f"-1,0,0,0,100,100,0,0,3,4,0,8,40,40,240,1"
         ),
         "",
         "[Events]",
@@ -220,6 +229,15 @@ def write_ass_file(
                 start=_ass_time(0.0),
                 end=_ass_time(hook_seconds),
                 text=r"\N".join(hook_lines),
+            )
+        )
+    if title_lines:
+        last_end = max((float(chunk["end"]) for chunk in chunks), default=hook_seconds + 1.0)
+        lines.append(
+            "Dialogue: 1,{start},{end},Title,,0,0,0,,{text}".format(
+                start=_ass_time(hook_seconds if hook_lines else 0.0),
+                end=_ass_time(max(last_end, hook_seconds + 0.5)),
+                text=r"\N".join(title_lines),
             )
         )
     for chunk in chunks:

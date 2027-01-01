@@ -9,6 +9,7 @@ openai>=1.40,<3
 telethon>=1.36,<2
 yt-dlp>=2024.8.6
 scenedetect>=0.6.4,<1
+opencv-python-headless>=4.8,<5
 cryptography>=42,<46
 edge-tts>=7.0,<8
 google-genai>=2.25,<4

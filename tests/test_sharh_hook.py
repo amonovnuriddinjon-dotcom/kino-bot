@@ -42,7 +42,7 @@ def test_visual_hook_avoids_movie_opening():
     ]
     shot = select_visual_hook_shot(notes, 120.0)
     assert shot["start"] >= 8.0
-    assert 3.0 <= shot["end"] - shot["start"] <= 7.05
+    assert 1.5 <= shot["end"] - shot["start"] <= 4.05
     items = apply_visual_hook(
         [{"matn": "Nima uchun u qochdi?", "shots": [{"start": 0.5, "end": 4.0}]}],
         notes,

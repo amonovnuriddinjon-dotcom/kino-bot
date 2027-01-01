@@ -30,17 +30,18 @@ from reels.tts import (
 
 log = logging.getLogger("reels.render_commentary")
 
-FRAME_WIDTH = 720
-FRAME_HEIGHT = 1280
+FRAME_WIDTH = 1080
+FRAME_HEIGHT = 1920
 TARGET_FILL_RATIO = 0.52
 MIN_TOTAL_SECONDS = 45.0
 MAX_TOTAL_SECONDS = 120.0
 TTS_SPEEDUP_RATES = ("+14%", "+20%")
 TTS_CACHE_DIR = "tts-cache"
-SEGMENT_GAP = 0.20
-CLIFFHANGER_GAP = 0.45
-MOVIE_AUDIO_VOLUME = 0.08
-MUSIC_VOLUME = 0.10
+SEGMENT_GAP = 0.12
+CLIFFHANGER_GAP = 0.15
+MOVIE_AUDIO_VOLUME = 0.05
+MUSIC_VOLUME = 0.12
+BGM_DIR = Path(__file__).resolve().parent / "assets" / "bgm"
 
 
 def _duration(path: Path) -> float:
@@ -75,23 +76,53 @@ def parse_crop_ratio(value: str | None) -> float:
 def build_commentary_filter(
     letterbox: tuple[int, int, int, int] | None = None,
     crop_ratio: float = 4.0 / 3.0,
+    layout: str = "letterbox",
 ) -> str:
     filters = []
     if letterbox is not None:
         width, height, left, top = letterbox
         filters.append(f"crop={width}:{height}:{left}:{top}")
-    filters.append(
-        f"crop=w='min(iw,ih*{crop_ratio:.6f})':h=ih:x='(iw-ow)/2':y=0"
-    )
-    target_h = int(round(FRAME_HEIGHT * TARGET_FILL_RATIO))
-    if target_h % 2:
-        target_h += 1
-    filters.append(f"scale={FRAME_WIDTH}:{target_h}:force_original_aspect_ratio=increase")
-    filters.append(f"crop={FRAME_WIDTH}:{target_h}")
+    mode = (layout or "letterbox").strip().lower()
+    if mode == "crop":
+        filters.append(
+            f"crop=w='min(iw,ih*{crop_ratio:.6f})':h=ih:x='(iw-ow)/2':y=0"
+        )
+        target_h = int(round(FRAME_HEIGHT * TARGET_FILL_RATIO))
+        if target_h % 2:
+            target_h += 1
+        filters.append(f"scale={FRAME_WIDTH}:{target_h}:force_original_aspect_ratio=increase")
+        filters.append(f"crop={FRAME_WIDTH}:{target_h}")
+    else:
+        # 16:9 footage scaled to width, centered, black bars. No crop, no blur.
+        filters.append(f"scale={FRAME_WIDTH}:-2")
     filters.append(f"pad={FRAME_WIDTH}:{FRAME_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black")
     filters.append("setsar=1")
     filters.append("format=yuv420p")
     return ",".join(filters)
+
+
+def pick_bgm_track(movie_code: int) -> Path | None:
+    tracks = sorted([*BGM_DIR.glob("*.mp3"), *BGM_DIR.glob("*.wav")]) if BGM_DIR.exists() else []
+    if not tracks:
+        return None
+    return tracks[int(movie_code) % len(tracks)]
+
+
+def prepare_bgm(movie_code: int, duration: float, output: Path, enabled: bool = True) -> Path | None:
+    if not enabled:
+        return None
+    source = pick_bgm_track(movie_code)
+    if source is None:
+        generate_music_bed("tense", duration, output)
+        return output
+    fade_start = max(0.0, duration - 2.5)
+    _run([
+        "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(source),
+        "-t", f"{max(1.0, duration):.3f}",
+        "-af", f"afade=t=out:st={fade_start:.3f}:d=2.5",
+        "-c:a", "aac", "-b:a", "128k", str(output),
+    ])
+    return output
 
 
 def montage_windows(start: float, end: float, max_cuts: int = 3) -> list[tuple[float, float]]:
@@ -424,38 +455,49 @@ def _media_ready(path: Path, expected: float | None = None) -> bool:
         return False
 
 
+def build_audio_mix_filter(
+    movie_volume: float = MOVIE_AUDIO_VOLUME,
+    bgm_volume: float = MUSIC_VOLUME,
+    has_movie: bool = True,
+    has_bgm: bool = True,
+) -> str:
+    parts = []
+    labels = ["[1:a]"]
+    next_index = 2
+    if has_movie:
+        parts.append(f"[{next_index}:a]volume={movie_volume:.4f}[movie]")
+        parts.append("[movie][1:a]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=250[ducked]")
+        labels.append("[ducked]")
+        next_index += 1
+    if has_bgm:
+        parts.append(f"[{next_index}:a]volume={bgm_volume:.4f}[bgmraw]")
+        parts.append("[bgmraw][1:a]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=220[bgm]")
+        labels.append("[bgm]")
+    parts.append(
+        f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:dropout_transition=0:normalize=0,"
+        "loudnorm=I=-14:LRA=11:TP=-1.5[a]"
+    )
+    return ";".join(parts)
+
+
 def _mix_commentary(
     silent_video: Path,
     narration: Path,
     movie_bed: Path | None,
-    music: Path,
+    music: Path | None,
     mixed: Path,
     subtitle_filter: str | None,
+    movie_volume: float = MOVIE_AUDIO_VOLUME,
+    bgm_volume: float = MUSIC_VOLUME,
 ) -> None:
     inputs = ["-i", str(silent_video), "-i", str(narration)]
-    filter_parts = []
     if movie_bed is not None:
         inputs.extend(["-i", str(movie_bed)])
-        filter_parts.append(f"[2:a]volume={MOVIE_AUDIO_VOLUME}[movie]")
-        filter_parts.append("[movie][1:a]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=250[ducked]")
-        voice_label = "[1:a]"
-        bed_label = "[ducked]"
-    else:
-        voice_label = "[1:a]"
-        bed_label = None
-    inputs.extend(["-i", str(music)])
-    music_index = 3 if movie_bed is not None else 2
-    filter_parts.append(f"[{music_index}:a]volume={MUSIC_VOLUME}[music]")
-    if bed_label:
-        filter_parts.append(
-            f"{voice_label}{bed_label}[music]amix=inputs=3:duration=first:dropout_transition=0,"
-            "loudnorm=I=-14:LRA=11:TP=-1.5[a]"
-        )
-    else:
-        filter_parts.append(
-            f"{voice_label}[music]amix=inputs=2:duration=first:dropout_transition=0,"
-            "loudnorm=I=-14:LRA=11:TP=-1.5[a]"
-        )
+    if music is not None:
+        inputs.extend(["-i", str(music)])
+    filter_parts = [build_audio_mix_filter(
+        movie_volume, bgm_volume, movie_bed is not None, music is not None,
+    )]
     if subtitle_filter:
         filter_parts.append(f"[0:v]{subtitle_filter}[v]")
         video_map = "[v]"
@@ -486,6 +528,11 @@ async def render_commentary_video(
     tts_model: str = "gemini-3.8-flash-tts",
     tts_fallback_model: str = "gemini-3.8-flash-lite-tts",
     tts_voice: str = "Charon",
+    layout: str = "letterbox",
+    movie_title: str = "",
+    original_audio_volume: float = MOVIE_AUDIO_VOLUME,
+    bgm_volume: float = MUSIC_VOLUME,
+    bgm_enabled: bool = True,
 ) -> Path:
     if not items:
         raise ValueError("Sharh lavhalari soni noto'g'ri.")
@@ -498,7 +545,7 @@ async def render_commentary_video(
             trim_voice_lead, voices[0], bounds[0],
         )
     letterbox = detect_letterbox_crop(video, 0.0, min(8.0, max(durations) if durations else 4.0))
-    picture = build_commentary_filter(letterbox, parse_crop_ratio(crop_ratio))
+    picture = build_commentary_filter(letterbox, parse_crop_ratio(crop_ratio), layout)
     movie_duration = probe_duration(video)
     used_scenes: set[int] = set()
     video_parts: list[Path] = []
@@ -578,7 +625,9 @@ async def render_commentary_video(
         movie_bed = None
 
     music = work / "music-bed.m4a"
-    generate_music_bed(mood_from_items(items), timeline + 0.5, music)
+    prepared = prepare_bgm(movie_code, timeline + 0.5, music, bgm_enabled)
+    if prepared is None:
+        music = None
 
     mixed = work / "commentary-mix.mp4"
     subtitle_filter = None
@@ -588,6 +637,7 @@ async def render_commentary_video(
             ass_path = write_ass_file(
                 subtitle_chunks, work / "commentary.ass",
                 hook_text=hook_text, hook_seconds=2.5,
+                title_text=movie_title,
             )
             subtitle_filter = build_ass_filter(ass_path)
         except Exception:
@@ -596,6 +646,7 @@ async def render_commentary_video(
     try:
         await asyncio.to_thread(
             _mix_commentary, silent_video, narration, movie_bed, music, mixed, subtitle_filter,
+            original_audio_volume, bgm_volume,
         )
     except Exception:
         if not subtitle_filter:
@@ -603,6 +654,7 @@ async def render_commentary_video(
         log.warning("Subtitr yozish muvaffaqiyatsiz; video subtitorsiz qayta yig'iladi.", exc_info=True)
         await asyncio.to_thread(
             _mix_commentary, silent_video, narration, movie_bed, music, mixed, None,
+            original_audio_volume, bgm_volume,
         )
     mixed.replace(output)
     if output.stat().st_size > 49 * 1024 * 1024:

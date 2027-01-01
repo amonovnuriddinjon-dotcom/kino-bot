@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import re
 
-MIN_SHOT = 3.0
-MAX_SHOT = 7.0
-HARD_MAX_SHOT = 7.0
+MIN_SHOT = 1.5
+MAX_SHOT = 4.0
+HARD_MAX_SHOT = 4.0
 MIN_SHOTS = 1
-MAX_SHOTS = 2
+MAX_SHOTS = 4
 
 
 def _tokens(text: str) -> set[str]:
@@ -94,18 +94,42 @@ def snap_time_to_cuts(value: float, cuts: list[float], prefer: str = "before") -
     return later[0] if later else ordered[-1]
 
 
+def shot_ranges(cuts: list[float], part_seconds: float) -> list[tuple[float, float]]:
+    points = sorted({0.0, *[max(0.0, min(float(cut), part_seconds)) for cut in cuts], part_seconds})
+    ranges = []
+    for start, end in zip(points, points[1:]):
+        if end - start >= 0.2:
+            ranges.append((start, end))
+    return ranges
+
+
+def snap_clip_to_shot(start: float, end: float, cuts: list[float], part_seconds: float) -> tuple[float, float]:
+    """Klip shot ichida qolsin: keyingi shotdan kadr olinmasin, o'rtadan boshlanmasin."""
+    ranges = shot_ranges(cuts, part_seconds) if cuts else [(0.0, part_seconds)]
+    mid = (start + end) / 2.0
+    chosen = ranges[0]
+    for left, right in ranges:
+        if left - 0.02 <= mid <= right + 0.02 or left - 0.02 <= start < right:
+            chosen = (left, right)
+            break
+    shot_start, shot_end = chosen
+    clip_start = shot_start
+    wanted = min(MAX_SHOT, max(MIN_SHOT, end - start if end > start else MIN_SHOT))
+    clip_end = min(shot_end, clip_start + wanted)
+    if clip_end - clip_start < MIN_SHOT:
+        clip_end = min(part_seconds, shot_end)
+    return round(clip_start, 3), round(max(clip_end, clip_start + 0.2), 3)
+
+
 def snap_shots_to_cuts(shots: list[dict], cuts: list[float], part_seconds: float) -> list[dict]:
     snapped = []
     previous_end = 0.0
     for shot in shots:
-        start = snap_time_to_cuts(float(shot.get("boshi", shot.get("start", 0.0))), cuts, "before")
-        end = snap_time_to_cuts(float(shot.get("oxiri", shot.get("end", start + 5.0))), cuts, "after")
-        start = max(previous_end, min(start, part_seconds))
-        end = max(start, min(end, part_seconds))
-        if end - start < MIN_SHOT:
-            end = min(part_seconds, start + MIN_SHOT)
-        if end - start > MAX_SHOT:
-            end = start + MAX_SHOT
+        raw_start = float(shot.get("boshi", shot.get("start", 0.0)))
+        raw_end = float(shot.get("oxiri", shot.get("end", raw_start + MIN_SHOT)))
+        start, end = snap_clip_to_shot(raw_start, raw_end, cuts, part_seconds)
+        if start < previous_end - 0.01:
+            start, end = snap_clip_to_shot(previous_end, previous_end + MIN_SHOT, cuts, part_seconds)
         if end <= start:
             continue
         snapped.append({
