@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     reels_min_words: int = 90
     reels_max_words: int = 230
     reels_chunk_minutes: float = 12.0
+    reels_tts_engine: str = "gemini"
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_tts_fallback_model: str = "gemini-3.8-flash-lite-tts"
+    gemini_tts_voice: str = "Charon"
 
     @field_validator("reels_auto_approve", "reels_subtitles", "reels_deepseek_polish", mode="before")
     @classmethod

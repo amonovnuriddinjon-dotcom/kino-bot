@@ -19,7 +19,14 @@ from reels.subtitles import (
     shift_chunks,
     write_ass_file,
 )
-from reels.tts import DEFAULT_PITCH, DEFAULT_RATE, synthesize_commentary
+from reels.tts import (
+    DEFAULT_PITCH,
+    DEFAULT_RATE,
+    choose_tts_engine,
+    synthesize_commentary,
+    synthesize_gemini_tts,
+    timings_for_audio,
+)
 
 log = logging.getLogger("reels.render_commentary")
 
@@ -189,7 +196,103 @@ async def _synthesize_all(
     return voices, durations, all_bounds
 
 
-async def fit_commentary_audio(items: list[dict], work: Path, movie_code: int):
+def _split_wav(source: Path, output: Path, start: float, end: float) -> Path:
+    _run([
+        "ffmpeg", "-y", "-ss", f"{max(0.0, start):.3f}", "-t", f"{max(0.12, end - start):.3f}",
+        "-i", str(source), "-ac", "1", "-ar", "24000", str(output),
+    ])
+    return output
+
+
+async def _synthesize_gemini_all(
+    items: list[dict],
+    work: Path,
+    movie_code: int,
+    gemini_key: str,
+    groq_key: str,
+    model: str,
+    fallback_model: str,
+    voice: str,
+) -> tuple[list[Path], list[float], list[list[dict]]]:
+    texts = [narration_text(item, index, len(items), movie_code) for index, item in enumerate(items, 1)]
+    full_text = " ".join(texts)
+    full_wav = work / "gemini-narration.wav"
+    await asyncio.to_thread(
+        synthesize_gemini_tts, full_text, full_wav, gemini_key, model, fallback_model, voice,
+    )
+    duration = await asyncio.to_thread(_duration, full_wav)
+    bounds = await asyncio.to_thread(timings_for_audio, full_wav, full_text, duration, groq_key)
+    voices = []
+    durations = []
+    all_bounds = []
+    cursor_word = 0
+    for index, text in enumerate(texts, 1):
+        words = text.split()
+        piece = bounds[cursor_word:cursor_word + len(words)] if bounds else []
+        cursor_word += len(words)
+        if piece:
+            start = float(piece[0]["start"])
+            end = float(piece[-1]["end"])
+        else:
+            start = duration * (index - 1) / max(1, len(texts))
+            end = duration * index / max(1, len(texts))
+        if index == 1:
+            start = 0.0
+        if index == len(texts):
+            end = duration
+        voice_path = work / f"voice-{index:02}-gemini.wav"
+        await asyncio.to_thread(_split_wav, full_wav, voice_path, start, end)
+        local_bounds = []
+        for item in piece:
+            local_bounds.append({
+                "text": item["text"],
+                "start": max(0.0, float(item["start"]) - start),
+                "end": max(0.05, float(item["end"]) - start),
+            })
+        piece_duration = await asyncio.to_thread(_duration, voice_path)
+        voices.append(voice_path)
+        durations.append(piece_duration)
+        all_bounds.append(local_bounds)
+    return voices, durations, all_bounds
+
+
+async def fit_commentary_audio(
+    items: list[dict],
+    work: Path,
+    movie_code: int,
+    tts_engine: str = "gemini",
+    gemini_key: str = "",
+    groq_key: str = "",
+    tts_model: str = "gemini-3.8-flash-tts",
+    tts_fallback_model: str = "gemini-3.8-flash-lite-tts",
+    tts_voice: str = "Charon",
+):
+    engine = choose_tts_engine(tts_engine, gemini_key)
+    used = "edge:uz-UZ-SardorNeural"
+    if engine == "gemini":
+        estimated = [max(2.0, len(narration_text(item, index, len(items), movie_code).split()) / 2.2) for index, item in enumerate(items, 1)]
+        if sum(estimated) > MAX_TOTAL_SECONDS and len(items) > 2:
+            kept = choose_kept_indices(items, estimated)
+            items = [items[i] for i in kept]
+        try:
+            voices, durations, bounds = await _synthesize_gemini_all(
+                items, work, movie_code, gemini_key, groq_key, tts_model, tts_fallback_model, tts_voice,
+            )
+            used = f"gemini:{tts_voice or 'Charon'}"
+            total = sum(durations)
+            if total > MAX_TOTAL_SECONDS and len(items) > 2:
+                kept = choose_kept_indices(items, durations)
+                items = [items[i] for i in kept]
+                voices = [voices[i] for i in kept]
+                durations = [durations[i] for i in kept]
+                bounds = [bounds[i] for i in kept]
+                total = sum(durations)
+            (work / "tts-voice.txt").write_text(used, encoding="utf-8")
+            log.info("Sharh ovozi Gemini TTS (%s), %.1f s.", tts_voice, total)
+            return items, voices, durations, bounds, used
+        except Exception:
+            log.exception("Gemini TTS ishlamadi; Edge TTS Sardor zaxirasiga o'tiladi.")
+            engine = "edge"
     voices, durations, bounds = await _synthesize_all(items, work, movie_code, DEFAULT_RATE)
     rate = DEFAULT_RATE
     total = sum(durations)
@@ -215,7 +318,8 @@ async def fit_commentary_audio(items: list[dict], work: Path, movie_code: int):
         log.warning("Sharh ovozi %.1f s; 120 soniyadan uzun, baribir render qilinadi.", total)
     else:
         log.info("Sharh ovozi %.1f s, tezlik %s.", total, rate)
-    return kept_items, voices, durations, bounds, rate
+    (work / "tts-voice.txt").write_text(used, encoding="utf-8")
+    return kept_items, voices, durations, bounds, used
 
 
 def mood_from_items(items: list[dict]) -> str:
@@ -376,10 +480,19 @@ async def render_commentary_video(
     scenes: list[dict] | None = None,
     crop_ratio: str = "4:3",
     subtitles: bool = True,
+    tts_engine: str = "gemini",
+    gemini_key: str = "",
+    groq_key: str = "",
+    tts_model: str = "gemini-3.8-flash-tts",
+    tts_fallback_model: str = "gemini-3.8-flash-lite-tts",
+    tts_voice: str = "Charon",
 ) -> Path:
     if not items:
         raise ValueError("Sharh lavhalari soni noto'g'ri.")
-    items, voices, durations, bounds, _rate = await fit_commentary_audio(items, work, movie_code)
+    items, voices, durations, bounds, _rate = await fit_commentary_audio(
+        items, work, movie_code, tts_engine, gemini_key, groq_key,
+        tts_model, tts_fallback_model, tts_voice,
+    )
     if voices:
         voices[0], bounds[0], durations[0] = await asyncio.to_thread(
             trim_voice_lead, voices[0], bounds[0],

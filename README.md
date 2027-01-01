@@ -94,11 +94,11 @@ Yangi kino qo'shilganda bitta sharhli Reels avtomatik navbatga tushadi. Qo'lda: 
 3. Gemini butunlay ishlamasa, zaxira yo'l ishlatiladi: transkript + kadr izohlari. Admin xabarida qaysi yo'l ishlatilgani yoziladi.
 4. Yakuniy video QA bahosi va 👍/👎 tugmalari `reels_quality` jadvaliga yoziladi; keyingi sharhlar yaxshi/yomon namunalardan o'rganadi.
 5. `REELS_AUTO_APPROVE=true` bo'lsa ssenariy tasdiqsiz renderga o'tadi. `false` bo'lsa admin tasdiqlashi, tahrirlashi yoki qayta yozdirishi mumkin.
-6. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga `+8%` tezlik va `+2Hz` pitch bilan aylantiriladi.
+6. Matn asosan Gemini TTS `Charon` ovozida o'qiladi (`REELS_TTS_ENGINE=gemini`). Gemini ishlamasa Edge TTS `uz-UZ-SardorNeural` zaxirasi ishlatiladi.
 7. Qora hoshiya kesiladi, kadr ~4:3 qilib yonlari olinadi va 720 kenglikka to'ldiriladi; yuqori/pastida qora joy qoladi. Har gap uchun 3–7 soniyalik 1–2 kadr montaj qilinadi; diktor uzunroq gapirsa, shot uzaytiriladi.
 8. Diktor ovozi ustida, kino ovozi ~8% va ducking bilan, kayfiyatga mos yengil fon ~10% qo'shiladi. Yakuniy mix -14 LUFS ga normalizatsiya qilinadi.
 9. `REELS_SUBTITLES=true` bo'lsa pastki qora joyda 3–6 so'zlik yirik o'zbekcha subtitr chiqadi. Kino kodi yozuvi qo'yilmaydi.
-10. Sharh ovozi 45–120 soniya oralig'ida bo'lishi kutiladi; uzun bo'lsa tezroq ovoz yoki o'rta bo'laklar qisqartiriladi. Video 50 MB dan kichik bo'lishi tekshiriladi.
+10. Sharh ovozi 45–120 soniya oralig'ida bo'lishi kutiladi; Gemini ovozi tezlashtirilmaydi, uzun bo'lsa o'rta bo'laklar qisqartiriladi. Edge zaxirasida tezroq ovoz ham qo'llanishi mumkin. Video 50 MB dan kichik bo'lishi tekshiriladi.
 
 Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
 
