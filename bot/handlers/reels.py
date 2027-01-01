@@ -131,6 +131,39 @@ def _commentary_keyboard(job_id: int):
     ])
 
 
+@router.message(Command("addlavha"))
+async def add_lavha_job(message: Message, session: AsyncSession):
+    if not _is_admin(message.from_user.id):
+        await message.answer(texts.ADMIN_ONLY)
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2 or not parts[1].strip().isdigit():
+        await message.answer("Foydalanish: /addlavha KINO_KODI")
+        return
+    code = int(parts[1].strip())
+    movie = await session.get(Movie, code)
+    if movie is None or movie.holat != "faol" or not movie.ombor_msg_id:
+        await message.answer("Bu kodda faol kino topilmadi yoki video omborda mavjud emas.")
+        return
+    existing = (await session.execute(
+        select(ReelsJob).where(
+            ReelsJob.movie_id == code,
+            ReelsJob.turi == "lavha",
+            ReelsJob.holat.in_({"pending", "processing", "waiting_approval"}),
+        ).limit(1)
+    )).scalar_one_or_none()
+    if existing:
+        await message.answer(f"Bu kino uchun lavha Reels allaqachon navbatda. Vazifa: #{existing.id}")
+        return
+    job = ReelsJob(movie_id=code, turi="lavha", holat="pending", payload={"step": "transcribe"})
+    session.add(job)
+    await session.commit()
+    await message.answer(
+        f"✅ <b>{html.quote(movie.nom)}</b> uchun 2 ta lavha Reels navbatga qo'shildi. "
+        f"Vazifa: #{job.id}"
+    )
+
+
 @router.message(Command("addcommentary"))
 async def add_commentary_job(message: Message, session: AsyncSession):
     if not _is_admin(message.from_user.id):

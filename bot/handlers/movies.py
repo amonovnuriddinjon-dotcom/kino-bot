@@ -21,6 +21,12 @@ from reels.download import validate_source_url
 
 router = Router()
 router.message.filter(F.chat.type == "private")
+
+
+def default_reels_job(is_link: bool, source_url: str | None = None, poster_file_id: str | None = None) -> tuple[str, dict]:
+    if is_link:
+        return "yuklash", {"url": source_url, "poster_file_id": poster_file_id}
+    return "sharh", {"step": "draft"}
 RIGHTS = {
     "public_domain": "Public domain",
     "licensed": "Litsenziya",
@@ -253,6 +259,7 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
         series = await get_or_create_series(session, data["series_name"])
         series_id = series.id
     is_link = bool(data.get("source_url"))
+    job_kind, job_payload = default_reels_job(is_link, data.get("source_url"), data.get("poster_file_id"))
     movie = Movie(
         nom=data["nom"], ombor_msg_id=data.get("ombor_msg_id") or 0,
         source_url=data.get("source_url"),
@@ -264,12 +271,9 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
     await session.flush()
     reels_job = ReelsJob(
         movie_id=movie.kod,
-        turi="yuklash" if is_link else "lavha",
+        turi=job_kind,
         holat="pending",
-        payload={
-            "url": data.get("source_url"),
-            "poster_file_id": data.get("poster_file_id"),
-        } if is_link else {"step": "transcribe"},
+        payload=job_payload,
     )
     session.add(reels_job)
     settings = get_settings()

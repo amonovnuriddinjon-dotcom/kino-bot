@@ -60,9 +60,8 @@ Worker alohida VPS'da ishlaydi; Telegram bot Railway'da qoladi. Ikkalasi bitta P
 1. Admin `/addmovie` orqali video fayl yoki huquqi bor video havolasini yuboradi.
 2. Video ombor kanalida saqlanadi yoki Worker `yt-dlp` orqali havoladan yuklaydi (playlist emas, 2 GB gacha).
 3. Worker Telethon orqali ombor kanalidan videoni yuklab oladi, FFmpeg bilan audioni 16 kHz mono FLAC qiladi.
-4. Avval faqat dastlabki 5 daqiqa Gemini (`GEMINI_API_KEY` bo'lsa, aks holda Groq Whisper `whisper-large-v3`) bilan matnga olinadi va DeepSeek orqali o'zbekchaga tarjima qilinadi. `REELS_AUTO_APPROVE=true` (standart) bo'lsa, namuna admin tasdig'isiz davom etadi. `false` qilinsa, namuna adminlarga yuboriladi.
-5. Tarjima tasdiqlangach (avtomatik yoki admin), Worker butun filmni transkripsiya va tarjima qiladi; so'ng sahna chegaralari va audio RMS cho'qqilarini tahlil qilib, 30–60 soniyalik 2 ta lavhani tanlaydi.
-6. Har lavha avval manbadagi qora hoshiyalardan tozalanadi, so'ng kinoning o'z nisbati saqlanadi. Kenglik 1920 dan, landshaft balandligi 1080 dan oshmaydi; o'lchamlar juft. Subtitr va suv belgisi yozilmaydi. Tayyor videolar adminlarga yuboriladi. Kino kodini Instagram'da admin o'zi yozadi.
+4. Yangi kino qo'shilganda standart vazifa sharhli Reels (`sharh`) bo'ladi. Oddiy 2 ta lavha kerak bo'lsa, admin `/addlavha KINO_KODI` yuboradi.
+5. Lavha oqimi so'ralganda: avval 5 daqiqalik namuna olinadi, `REELS_AUTO_APPROVE=true` bo'lsa tasdiqsiz davom etadi, so'ng 2 ta 30–60 soniyalik lavha tanlanadi va kinoning o'z nisbatida render qilinadi.
 
 Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang. DRM yoki boshqa himoyani aylanib o'tish amalga oshirilmaydi.
 
@@ -89,14 +88,15 @@ Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions`
 
 ## 9-bosqich: sharhli Reels
 
-Admin /addcommentary KINO_KODI buyrug'i bilan omborda mavjud faol kino uchun sharhli Reels vazifasini yaratadi.
+Yangi kino qo'shilganda sharhli Reels avtomatik navbatga tushadi. Qo'lda: `/addcommentary KINO_KODI`. Oddiy lavhalar uchun `/addlavha KINO_KODI`.
 
 1. Worker mavjud o'zbekcha transkriptni ishlatadi; topilmasa to'liq transkripsiya va tarjima qiladi.
-2. DeepSeek transkriptga asoslanib, voqealar tartibida 90–120 soniyaga mo'ljallangan sharh ssenariysini yozadi. Yakuniy sirni ochish va transkriptda yo'q voqealarni to'qish taqiqlanadi.
-3. Ssenariy adminlarga vaqt belgilari va bo'lak raqamlari bilan yuboriladi. Admin tasdiqlashi, `3: yangi matn` shaklida bo'lakni tahrirlashi, qayta yozdirishi, syujet izohi qo'shishi yoki bekor qilishi mumkin.
-4. Tasdiqlangan matn Edge TTS `uz-UZ-SardorNeural` ovoziga aylantiriladi.
-5. FFmpeg kinodan tegishli lavhalarni qora 1080×1920 fon markaziga joylaydi; asl kino ovozi ishlatilmaydi, faqat sharhlovchi ovozi eshitiladi.
-6. Video 90–120 soniya oralig'ida bo'lishi va 50 MB Telegram limitidan past bo'lishi tekshiriladi; tayyor video adminlarga yuboriladi.
+2. PySceneDetect sahnalarni ajratadi, har sahndan kichik kadr olinadi va Gemini sahna tavsifini yozadi. Gemini ishlamasa, faqat subtitr ishlatiladi.
+3. DeepSeek subtitr + sahna vaqtlariga tayanib 60–90 soniyalik o'zbekcha sharh yozadi. Vaqtlar sahna oralig'idan olinadi.
+4. `REELS_AUTO_APPROVE=true` bo'lsa ssenariy tasdiqsiz renderga o'tadi. `false` bo'lsa admin tasdiqlashi, tahrirlashi yoki qayta yozdirishi mumkin.
+5. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga aylantiriladi.
+6. FFmpeg kinoni 720×1280 qora fon markaziga joylaydi; asl ovoz o'chiriladi, faqat diktor eshitiladi. Kesimlar sharhga mos keladi.
+7. Video 60–90 soniya va 50 MB dan kichik bo'lishi tekshiriladi; tayyor video adminlarga yuboriladi.
 
 Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
 

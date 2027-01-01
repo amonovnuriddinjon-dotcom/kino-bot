@@ -402,22 +402,95 @@ def test_validates_commentary_script_and_keeps_timeline_order():
     assert items[-1]["oxiri"] == 116
 
 
-def test_rejects_commentary_outside_movie_duration():
-    from reels.script import validate_commentary
+def test_repairs_commentary_outside_movie_duration():
+    from reels.script import repair_commentary
 
     items = _valid_commentary_items()
     items[-1]["oxiri"] = 181
-    with pytest.raises(ValueError, match="video chegarasidan"):
-        validate_commentary(items, 180)
+    repaired = repair_commentary(items, 180)
+
+    assert repaired[-1]["oxiri"] <= 180
+    assert all(2 <= item["oxiri"] - item["boshi"] <= 18 for item in repaired)
 
 
-def test_rejects_overlapping_commentary_video_segments():
-    from reels.script import validate_commentary
+def test_repairs_overlapping_commentary_video_segments():
+    from reels.script import repair_commentary
 
     items = _valid_commentary_items()
     items[1]["boshi"] = 5
-    with pytest.raises(ValueError, match="ustma-ust"):
-        validate_commentary(items, 180)
+    repaired = repair_commentary(items, 180)
+
+    assert repaired[1]["boshi"] >= repaired[0]["oxiri"]
+    assert len(repaired) >= 8
+
+
+def test_repair_commentary_splits_long_and_merges_short_segments():
+    from reels.script import repair_commentary
+
+    sentence = "Bu voqea qahramonning hayotini o'zgartiradi va keyingi qaroriga kuchli ta'sir ko'rsatadi."
+    items = [
+        {"boshi": 0, "oxiri": 40, "matn": sentence + " " + sentence},
+        {"boshi": 41, "oxiri": 41.5, "matn": sentence},
+        {"boshi": 50, "oxiri": 58, "matn": sentence},
+        {"boshi": 60, "oxiri": 68, "matn": sentence},
+        {"boshi": 70, "oxiri": 78, "matn": sentence},
+        {"boshi": 80, "oxiri": 88, "matn": sentence},
+        {"boshi": 90, "oxiri": 98, "matn": sentence},
+        {"boshi": 100, "oxiri": 108, "matn": sentence},
+    ]
+    repaired = repair_commentary(items, 180)
+
+    assert 8 <= len(repaired) <= 24
+    assert all(2 <= item["oxiri"] - item["boshi"] <= 18.05 for item in repaired)
+    assert all(item["oxiri"] <= 180 for item in repaired)
+
+
+def test_repair_commentary_expands_too_few_segments():
+    from reels.script import repair_commentary
+
+    sentence = "Bu voqea qahramonning hayotini o'zgartiradi va keyingi qaroriga kuchli ta'sir ko'rsatadi."
+    items = [
+        {"boshi": index * 20, "oxiri": index * 20 + 16, "matn": sentence}
+        for index in range(4)
+    ]
+    repaired = repair_commentary(items, 180)
+
+    assert len(repaired) >= 8
+    assert all(2 <= item["oxiri"] - item["boshi"] <= 18.05 for item in repaired)
+
+
+def test_new_movies_enqueue_commentary_by_default():
+    from bot.handlers.movies import default_reels_job
+
+    kind, payload = default_reels_job(False)
+    assert kind == "sharh"
+    assert payload == {"step": "draft"}
+    link_kind, link_payload = default_reels_job(True, "https://example.com/v.mp4", "poster")
+    assert link_kind == "yuklash"
+    assert link_payload["url"] == "https://example.com/v.mp4"
+
+
+def test_commentary_render_uses_720x1280_centered_frame():
+    from reels.render_commentary import FRAME_HEIGHT, FRAME_WIDTH, build_commentary_filter, montage_windows
+
+    graph = build_commentary_filter(1.25)
+    assert FRAME_WIDTH == 720
+    assert FRAME_HEIGHT == 1280
+    assert "scale=720:1280:force_original_aspect_ratio=decrease" in graph
+    assert "pad=720:1280:(ow-iw)/2:(oh-ih)/2:black" in graph
+    assert montage_windows(10, 22) == [(10.0, 14.0), (14.0, 18.0), (18.0, 22)]
+
+
+def test_scene_sampling_caps_and_keeps_ends():
+    from reels.vision import sample_scenes, scene_ranges
+
+    ranges = scene_ranges([0, 10, 20, 30], 40)
+    assert ranges[0] == (0.0, 10.0)
+    assert ranges[-1][1] == 40
+    sampled = sample_scenes([(float(i), float(i + 1)) for i in range(300)], 200)
+    assert len(sampled) == 200
+    assert sampled[0] == (0.0, 1.0)
+    assert sampled[-1] == (299.0, 300.0)
 
 
 def test_commentary_edit_changes_only_requested_segment():
