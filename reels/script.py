@@ -511,7 +511,8 @@ def _story_prompt(segments: list[dict], duration: float, plot_context: str,
         "Personaj ismi yoki roli bilan yoz: 'Josus', 'uning xotini'. "
         "Kiyim rangi, 'ekranda', 'kadrda', 'ko'rinmoqda' va kadrma-kadr '-moqda' tasvir taqiqlanadi. "
         "Gaplarni sabab-oqibat bilan bog'la: 'shu payt', 'lekin', 'natijada'. "
-        "Birinchi gap voqea ichidan, xavf bilan boshlansin. Salom, lore kirish va 'bu hikoya' taqiqlanadi. "
+        "Birinchi gap kuchli hook bo'lsin: savol, hayratlanarli fakt yoki xavf. Ko'pi bilan 12 so'z. "
+        "Masalan: 'Bu odam bitta xato tufayli hamma narsani yo'qotdi...' Salom va 'bu hikoya' taqiqlanadi. "
         "Butun filmni xulosa qilma, sirni ochma. 90–230 so'z, 60–85 soniya. "
         "Oxiriga 'Davomi botda' yozma; u keyin qo'shiladi. "
         "Faqat JSON qaytar: {\"kayfiyat\":\"tense\",\"matn\":\"...\"}. "
@@ -618,11 +619,14 @@ def generate_commentary(segments: list[dict], duration: float, api_key: str,
     story = story or best_story
     if not story:
         raise ValueError("DeepSeek 3 urinishda ham talabga mos sharh yozmadi.")
+    from reels.hook import first_sentence, pick_best_hook, replace_first_sentence
+    story = replace_first_sentence(story, pick_best_hook([], first_sentence(story)))
     story = repair_story_length(
         story,
         lambda action, text: _rewrite_length_with_deepseek(client, model, action, text, min_words, max_words),
         min_words, max_words,
     )
+    story = replace_first_sentence(story, pick_best_hook([], first_sentence(story)))
     items = split_story_segments(story, duration)
     try:
         matched = _deepseek_json(client, model, _shot_prompt(items, scenes or [], segments))
@@ -798,18 +802,26 @@ def write_story_from_notes(
         "Faqat filmning BIRINCHI QISMINI ayt: setup va birinchi konflikt. Oxirini ochma. "
         "Butun syujetni bilganing uchun voqealar izchil bo'lsin, lekin kechki sirni aytma. "
         "Kadr tavsifi, kiyim rangi, 'ekranda', 'ko'rinmoqda' taqiqlanadi. "
-        "Birinchi gap voqea ichidan boshlansin. Gaplar sabab-oqibat bilan bog'lansin. "
+        "Birinchi gap kuchli hook bo'lsin: savol, hayratlanarli fakt yoki xavf. Ko'pi bilan 12 so'z. "
+        "Masalan: 'Bu odam bitta xato tufayli hamma narsani yo'qotdi...' "
+        "2-3 ta hook nomzodi yoz. Gaplar sabab-oqibat bilan bog'lansin. "
         "Cliffhanger bilan to'xta. "
         f"{min_words}–{max_words} so'z. "
         f"Birinchi qism: {part_seconds:.1f} soniya. "
         f"Admin izohi: {plot_context[:2000]}. "
         f"{learning} "
-        "Faqat JSON qaytar: {\"summary\":\"...\",\"matn\":\"...\"}. "
+        "Faqat JSON qaytar: {\"summary\":\"...\",\"hooks\":[\"...\",\"...\"],\"best_hook\":\"...\",\"matn\":\"...\"}. "
         f"Sahna izohlari: {_notes_for_prompt(notes)}"
     )
     data = _gemini_text_json(prompt, api_key, model, fallbacks)
     summary = _clean_text(data.get("summary") or "")
     story = validate_story_style(str(data.get("matn") or data.get("story") or ""))
+    from reels.hook import first_sentence, pick_best_hook, replace_first_sentence
+    candidates = [str(item) for item in (data.get("hooks") or []) if str(item).strip()]
+    if data.get("best_hook"):
+        candidates.append(str(data.get("best_hook")))
+    hook = pick_best_hook(candidates, first_sentence(story))
+    story = replace_first_sentence(story, hook)
     return summary, story
 
 
@@ -846,29 +858,39 @@ def critique_and_improve_story(
     for _round in range(max(1, rounds) + 1):
         try:
             data = _gemini_text_json(
-                "O'zbekcha sharhni 1-10 bahola: birinchi gap kuchi, aniqlik, bog'liqlik, "
+                "O'zbekcha sharhni 1-10 bahola. Hook ni alohida bahola: birinchi gap savol, "
+                "hayrat yoki xavfmi, 12 so'zdan oshmasin. Keyin aniqlik, bog'liqlik, "
                 "cliffhanger, tabiiy o'zbekcha. Faqat JSON: "
-                "{\"score\":8,\"critique\":\"...\"}. Matn: " + current,
+                "{\"score\":8,\"hook\":8,\"critique\":\"...\"}. Matn: " + current,
                 api_key, model, fallbacks,
             )
             score = float(data.get("score", 0))
+            hook_score = float(data.get("hook", score))
         except Exception as exc:
             log.warning("Sharh o'zini baholash ishlamadi: %s", exc)
             return best if best_score >= 0 else current
-        if score > best_score:
-            best_score = score
+        combined = min(score, hook_score)
+        if combined > best_score:
+            best_score = combined
             best = current
-        if score >= 8 or _round >= rounds:
+        if (score >= 8 and hook_score >= 8) or _round >= rounds:
             break
         critique = str(data.get("critique") or "")
         try:
             rewritten = _gemini_text_json(
-                "Tanqidga qarab shu o'zbekcha hikoyani qayta yoz. Mazmunni saqla, oxirini ochma, "
-                "kadr tavsifi yozma. Faqat JSON: {\"matn\":\"...\"}. "
+                "Tanqidga qarab shu o'zbekcha hikoyani qayta yoz. Birinchi gap kuchli hook bo'lsin, "
+                "ko'pi bilan 12 so'z. Mazmunni saqla, oxirini ochma, kadr tavsifi yozma. "
+                "Faqat JSON: {\"matn\":\"...\",\"hooks\":[\"...\"],\"best_hook\":\"...\"}. "
                 f"Tanqid: {critique}. Matn: {current}",
                 api_key, model, fallbacks,
             )
+            from reels.hook import first_sentence, pick_best_hook, replace_first_sentence
             current = validate_story_style(str(rewritten.get("matn") or current))
+            hook = pick_best_hook(
+                [str(item) for item in (rewritten.get("hooks") or [])] + [str(rewritten.get("best_hook") or "")],
+                first_sentence(current),
+            )
+            current = replace_first_sentence(current, hook)
         except Exception as exc:
             log.warning("Sharh qayta yozilmadi: %s", exc)
             break
@@ -966,7 +988,9 @@ def generate_story_from_video(
         ),
         min_words, max_words,
     )
+    from reels.hook import first_sentence, pick_best_hook, replace_first_sentence
     story = critique_and_improve_story(story, api_key, model, fallbacks)
+    story = replace_first_sentence(story, pick_best_hook([], first_sentence(story)))
     story = repair_story_length(
         story,
         lambda action, text: rewrite_story_length_gemini(
@@ -974,8 +998,11 @@ def generate_story_from_video(
         ),
         min_words, max_words,
     )
+    story = replace_first_sentence(story, pick_best_hook([], first_sentence(story)))
     items = split_story_segments(story, part)
     items = place_shots_from_notes(items, notes, part, api_key, model, fallbacks)
+    from reels.hook import apply_visual_hook
+    items = apply_visual_hook(items, notes, part)
     if polish:
         items = polish_story_with_deepseek(items, deepseek_key, deepseek_model)
     log.info("Gemini butun film sharhi tayyor: %s ta gap, qism %.1f s", len(items), part)
