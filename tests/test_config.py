@@ -63,3 +63,6 @@ def test_reels_subtitle_and_crop_defaults():
     assert settings.reels_story_part_minutes == 40
     assert settings.reels_deepseek_polish is True
     assert make_settings(reels_deepseek_polish="false").reels_deepseek_polish is False
+    assert settings.reels_min_words == 90
+    assert settings.reels_max_words == 230
+    assert "gemini-2.0-flash" in settings.gemini_fallback_models

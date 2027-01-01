@@ -83,6 +83,106 @@ def score_scene(sentence: str, scene: dict) -> float:
     return overlap * 3.0 + excitement
 
 
+def snap_time_to_cuts(value: float, cuts: list[float], prefer: str = "before") -> float:
+    if not cuts:
+        return value
+    ordered = sorted(float(cut) for cut in cuts)
+    if prefer == "before":
+        earlier = [cut for cut in ordered if cut <= value + 0.05]
+        return earlier[-1] if earlier else ordered[0]
+    later = [cut for cut in ordered if cut >= value - 0.05]
+    return later[0] if later else ordered[-1]
+
+
+def snap_shots_to_cuts(shots: list[dict], cuts: list[float], part_seconds: float) -> list[dict]:
+    snapped = []
+    previous_end = 0.0
+    for shot in shots:
+        start = snap_time_to_cuts(float(shot.get("boshi", shot.get("start", 0.0))), cuts, "before")
+        end = snap_time_to_cuts(float(shot.get("oxiri", shot.get("end", start + 5.0))), cuts, "after")
+        start = max(previous_end, min(start, part_seconds))
+        end = max(start, min(end, part_seconds))
+        if end - start < MIN_SHOT:
+            end = min(part_seconds, start + MIN_SHOT)
+        if end - start > MAX_SHOT:
+            end = start + MAX_SHOT
+        if end <= start:
+            continue
+        snapped.append({
+            "id": shot.get("id", -1),
+            "boshi": round(start, 3),
+            "oxiri": round(end, 3),
+            "start": round(start, 3),
+            "end": round(end, 3),
+        })
+        previous_end = end
+    return snapped
+
+
+def constrain_shot_plan(
+    items: list[dict],
+    part_seconds: float,
+    tts_durations: list[float] | None = None,
+) -> list[dict]:
+    """Shotlar 3–7 s, birinchi qism ichida, ustma-ust tushmasin, TTS ni qoplasin."""
+    used: list[tuple[float, float]] = []
+    updated = []
+    previous_end = 0.0
+    for index, item in enumerate(items):
+        raw = item.get("shots") or []
+        shots = []
+        for entry in raw[:MAX_SHOTS]:
+            try:
+                start = float(entry.get("start", entry.get("boshi")))
+                end = float(entry.get("end", entry.get("oxiri")))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            start = max(0.0, min(start, part_seconds))
+            end = max(0.0, min(end, part_seconds))
+            if start < previous_end:
+                start = previous_end
+            if end - start < MIN_SHOT:
+                end = min(part_seconds, start + MIN_SHOT)
+            if end - start > MAX_SHOT:
+                end = start + MAX_SHOT
+            if end <= start:
+                continue
+            overlap = any(not (end <= left or start >= right) for left, right in used)
+            if overlap:
+                start = previous_end
+                end = min(part_seconds, start + MIN_SHOT)
+            if end <= start or end > part_seconds + 0.01:
+                continue
+            shots.append({"start": round(start, 3), "end": round(end, 3)})
+            used.append((start, end))
+            previous_end = end
+        if not shots:
+            start = min(max(0.0, previous_end), max(0.0, part_seconds - MIN_SHOT))
+            end = min(part_seconds, start + 5.0)
+            shots = [{"start": round(start, 3), "end": round(end, 3)}]
+            used.append((start, end))
+            previous_end = end
+        needed = 0.0
+        if tts_durations and index < len(tts_durations):
+            needed = float(tts_durations[index])
+        covered = sum(shot["end"] - shot["start"] for shot in shots)
+        if needed > covered:
+            extra = needed - covered
+            last = shots[-1]
+            new_end = min(part_seconds, last["end"] + extra)
+            last["end"] = round(new_end, 3)
+            if last["end"] - last["start"] < needed and len(shots) == 1:
+                last["end"] = round(min(part_seconds, last["start"] + needed), 3)
+            previous_end = last["end"]
+        updated.append({
+            **item,
+            "shots": shots,
+            "boshi": shots[0]["start"],
+            "oxiri": shots[-1]["end"],
+        })
+    return updated
+
+
 def fit_shots_to_voice(shots: list[dict], voice_duration: float, movie_duration: float | None = None) -> list[dict]:
     if not shots:
         return shots

@@ -2,7 +2,7 @@ from db.base import Base
 from db import models  # noqa: F401
 
 def test_all_tables_are_registered():
-    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests", "ads", "broadcasts", "transcripts", "reels_jobs", "worker_sessions", "admin_payment_notifications"}
+    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests", "ads", "broadcasts", "transcripts", "reels_jobs", "worker_sessions", "admin_payment_notifications", "movie_scene_notes", "reels_quality", "reels_lessons"}
 
 def test_payment_fields_and_foreign_key():
     payments = Base.metadata.tables["payments"]
@@ -47,3 +47,12 @@ def test_payment_notification_outbox_model():
     assert fk.target_fullname == "payments.id"
     assert fk.ondelete == "CASCADE"
     assert any(constraint.name == "uq_payment_notification_admin" for constraint in notifications.constraints)
+
+
+def test_reels_quality_tables():
+    quality = Base.metadata.tables["reels_quality"]
+    assert {"job_id", "movie_id", "score", "notes", "prompt_version", "created_at", "owner_vote", "owner_comment"} <= set(quality.c.keys())
+    notes = Base.metadata.tables["movie_scene_notes"]
+    assert {"movie_id", "notes"} <= set(notes.c.keys())
+    lessons = Base.metadata.tables["reels_lessons"]
+    assert {"id", "lessons"} <= set(lessons.c.keys())

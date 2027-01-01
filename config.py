@@ -32,11 +32,16 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_models: str = "gemini-2.5-flash-lite,gemini-2.0-flash"
+    deepseek_fallback_models: str = ""
     reels_auto_approve: bool = True
     reels_subtitles: bool = True
     reels_crop_ratio: str = "4:3"
     reels_story_part_minutes: float = 40.0
     reels_deepseek_polish: bool = True
+    reels_min_words: int = 90
+    reels_max_words: int = 230
+    reels_chunk_minutes: float = 12.0
 
     @field_validator("reels_auto_approve", "reels_subtitles", "reels_deepseek_polish", mode="before")
     @classmethod

@@ -11,16 +11,19 @@ from pathlib import Path
 
 from openai import OpenAI
 
+from reels.llm import (
+    GEMINI_API_BASE,
+    MAX_ATTEMPTS as _GEMINI_MAX_ATTEMPTS,
+    RETRY_STATUSES as _GEMINI_RETRY_STATUSES,
+    backoff_seconds,
+)
+
 
 log = logging.getLogger(__name__)
 
-GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_CHUNK_SECONDS = 600
 GROQ_CHUNK_SECONDS = 600
-_GEMINI_RETRY_STATUSES = {429, 500, 502, 503, 504}
-_GEMINI_MAX_ATTEMPTS = 6
-_GEMINI_MAX_BACKOFF = 60.0
 
 _GEMINI_PROMPT = (
     "Transcribe the speech in this audio clip verbatim, in the language actually spoken. "
@@ -72,12 +75,7 @@ def _retry_delay(headers, attempt: int) -> float:
             retry_after = headers.get("Retry-After")
         except AttributeError:
             retry_after = None
-    if retry_after:
-        try:
-            return min(max(float(retry_after), 1.0), _GEMINI_MAX_BACKOFF)
-        except ValueError:
-            pass
-    return min(2.0 ** attempt, _GEMINI_MAX_BACKOFF)
+    return backoff_seconds(attempt, retry_after)
 
 
 def _gemini_request(body: dict, api_key: str, model: str) -> dict:
@@ -101,7 +99,7 @@ def _gemini_request(body: dict, api_key: str, model: str) -> dict:
             last_error = f"HTTP {exc.code}: {detail}"
             if exc.code in _GEMINI_RETRY_STATUSES and attempt < _GEMINI_MAX_ATTEMPTS - 1:
                 delay = _retry_delay(exc.headers, attempt)
-                log.warning("Gemini %s qaytardi; %.0f soniyadan keyin qayta uriniladi.", exc.code, delay)
+                log.warning("Gemini %s qaytardi; %.1f soniyadan keyin qayta uriniladi.", exc.code, delay)
                 time.sleep(delay)
                 continue
             raise GeminiTranscriptionError(f"Gemini so'rovi bajarilmadi ({last_error})") from None
