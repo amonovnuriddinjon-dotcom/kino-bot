@@ -209,9 +209,10 @@ def cleanup_job_work(job_id: int, kind: str, keep_source: bool = False) -> None:
     if not work.exists():
         return
     source = work / "source.mp4"
+    tts_cache = work / "tts-cache"
     if keep_source and source.exists() and source.stat().st_size > 0:
         for child in work.iterdir():
-            if child == source:
+            if child == source or child == tts_cache:
                 continue
             if child.is_dir():
                 shutil.rmtree(child, ignore_errors=True)

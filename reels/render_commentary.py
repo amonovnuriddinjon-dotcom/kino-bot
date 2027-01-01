@@ -1,15 +1,24 @@
 """Sharhni 720x1280 qora fonda, markazda kino va faqat diktor ovozi bilan montaj."""
+from __future__ import annotations
+
 import asyncio
+import hashlib
+import logging
+import shutil
 import subprocess
 from pathlib import Path
 
 from reels.render import run_ffmpeg
 from reels.tts import synthesize_commentary
 
+log = logging.getLogger("reels.render_commentary")
+
 FRAME_WIDTH = 720
 FRAME_HEIGHT = 1280
-MIN_TOTAL_SECONDS = 60.0
-MAX_TOTAL_SECONDS = 90.0
+MIN_TOTAL_SECONDS = 45.0
+MAX_TOTAL_SECONDS = 120.0
+TTS_SPEEDUP_RATES = ("+10%", "+20%")
+TTS_CACHE_DIR = "tts-cache"
 
 
 def _duration(path: Path) -> float:
@@ -48,21 +57,111 @@ def montage_windows(start: float, end: float, max_cuts: int = 3) -> list[tuple[f
     return windows
 
 
+def narration_text(item: dict, index: int, total: int, movie_code: int) -> str:
+    text = str(item.get("matn", "")).strip()
+    if index == total:
+        text = text.rstrip(" .") + f". Davomi botda, kod: {movie_code}."
+    return text
+
+
+def segment_interest(item: dict) -> float:
+    if item.get("excitement") is not None:
+        try:
+            return float(item["excitement"])
+        except (TypeError, ValueError):
+            pass
+    return float(len(str(item.get("matn", "")).split()))
+
+
+def choose_kept_indices(items: list[dict], durations: list[float],
+                        max_total: float = MAX_TOTAL_SECONDS) -> list[int]:
+    """Uzun sharhdan birinchi va oxirgi bo'lakni saqlab, past qiziqishli o'rtalarni tashlaydi."""
+    if len(items) != len(durations):
+        raise ValueError("Sharh bo'laklari va ovoz uzunliklari mos emas.")
+    kept = list(range(len(items)))
+    if len(kept) <= 2:
+        return kept
+    while sum(durations[i] for i in kept) > max_total and len(kept) > 2:
+        middle = kept[1:-1]
+        drop_at = min(middle, key=lambda i: (segment_interest(items[i]), -i))
+        kept.remove(drop_at)
+    return kept
+
+
+def tts_cache_path(work: Path, text: str, rate: str) -> Path:
+    digest = hashlib.sha256(f"{rate}\n{text}".encode("utf-8")).hexdigest()[:20]
+    cache_dir = work / TTS_CACHE_DIR
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir / f"{digest}.mp3"
+
+
+async def synthesize_cached(text: str, work: Path, output: Path, rate: str = "+0%") -> Path:
+    cached = tts_cache_path(work, text, rate)
+    if cached.exists() and cached.stat().st_size >= 1024:
+        if cached.resolve() != output.resolve():
+            shutil.copy2(cached, output)
+        return output
+    await synthesize_commentary(text, cached, rate=rate)
+    if cached.resolve() != output.resolve():
+        shutil.copy2(cached, output)
+    return output
+
+
+async def _synthesize_all(items: list[dict], work: Path, movie_code: int, rate: str) -> tuple[list[Path], list[float]]:
+    voices = []
+    durations = []
+    total = len(items)
+    for index, item in enumerate(items, 1):
+        text = narration_text(item, index, total, movie_code)
+        voice = work / f"voice-{index:02}-{rate.replace('%', '').replace('+', 'p')}.mp3"
+        await synthesize_cached(text, work, voice, rate=rate)
+        duration = await asyncio.to_thread(_duration, voice)
+        if duration <= 0:
+            raise RuntimeError("Sharhlovchi audiosining davomiyligi aniqlanmadi.")
+        voices.append(voice)
+        durations.append(duration)
+    return voices, durations
+
+
+async def fit_commentary_audio(items: list[dict], work: Path, movie_code: int) -> tuple[list[dict], list[Path], list[float], str]:
+    voices, durations = await _synthesize_all(items, work, movie_code, "+0%")
+    rate = "+0%"
+    total = sum(durations)
+    if total > MAX_TOTAL_SECONDS:
+        for faster in TTS_SPEEDUP_RATES:
+            log.info("Sharh ovozi %.1f s; TTS tezligi %s bilan qayta yoziladi.", total, faster)
+            voices, durations = await _synthesize_all(items, work, movie_code, faster)
+            rate = faster
+            total = sum(durations)
+            if total <= MAX_TOTAL_SECONDS:
+                break
+    kept_items = items
+    if total > MAX_TOTAL_SECONDS:
+        kept = choose_kept_indices(items, durations)
+        log.info(
+            "Sharh hali %.1f s; o'rta bo'laklar qisqartiriladi: %s -> %s",
+            total, len(items), len(kept),
+        )
+        kept_items = [items[i] for i in kept]
+        voices = [voices[i] for i in kept]
+        durations = [durations[i] for i in kept]
+        total = sum(durations)
+    if total < MIN_TOTAL_SECONDS:
+        log.warning("Sharh ovozi %.1f s; 45 soniyadan qisqa, baribir render qilinadi.", total)
+    elif total > MAX_TOTAL_SECONDS:
+        log.warning("Sharh ovozi %.1f s; 120 soniyadan uzun, baribir render qilinadi.", total)
+    else:
+        log.info("Sharh ovozi %.1f s, tezlik %s.", total, rate)
+    return kept_items, voices, durations, rate
+
+
 async def render_commentary_video(video: Path, items: list[dict], output: Path,
                                   movie_code: int, work: Path) -> Path:
-    if not 8 <= len(items) <= 24:
+    if not items:
         raise ValueError("Sharh lavhalari soni noto'g'ri.")
+    items, voices, durations, _rate = await fit_commentary_audio(items, work, movie_code)
     parts = []
-    total_voice = 0.0
-    for index, item in enumerate(items, 1):
-        voice = work / f"voice-{index:02}.mp3"
-        narration = str(item["matn"]).strip()
-        if index == len(items):
-            narration = narration.rstrip(" .") + f". Davomi botda, kod: {movie_code}."
-        await synthesize_commentary(narration, voice)
-        voice_duration = await asyncio.to_thread(_duration, voice)
-        if voice_duration <= 0:
-            raise RuntimeError("Sharhlovchi audiosining davomiyligi aniqlanmadi.")
+    for index, (item, voice, voice_duration) in enumerate(zip(items, voices, durations), 1):
         source_start = float(item["boshi"])
         source_end = float(item["oxiri"])
         source_duration = source_end - source_start
@@ -103,12 +202,6 @@ async def render_commentary_video(video: Path, items: list[dict], output: Path,
             "-movflags", "+faststart", str(part),
         ])
         parts.append(part)
-        total_voice += voice_duration
-    if not MIN_TOTAL_SECONDS <= total_voice <= MAX_TOTAL_SECONDS:
-        raise ValueError(
-            f"Sharh ovozi {total_voice:.1f} soniya chiqdi; 60–90 soniya bo'lishi kerak. "
-            "Ssenariyni qayta yozing."
-        )
     concat_file = work / "commentary-concat.txt"
     concat_file.write_text(
         "".join(f"file '{part.resolve().as_posix()}'\n" for part in parts), encoding="utf-8"

@@ -518,6 +518,84 @@ def test_commentary_voice_is_uzbek_sardor():
     assert VOICE == "uz-UZ-SardorNeural"
 
 
+def test_commentary_duration_bounds_accept_owner_reference_length():
+    from reels.render_commentary import MAX_TOTAL_SECONDS, MIN_TOTAL_SECONDS
+
+    assert MIN_TOTAL_SECONDS == 45.0
+    assert MAX_TOTAL_SECONDS == 120.0
+    assert MIN_TOTAL_SECONDS <= 105.7 <= MAX_TOTAL_SECONDS
+
+
+def test_choose_kept_indices_drops_lowest_interest_middle_segments():
+    from reels.render_commentary import choose_kept_indices
+
+    items = [
+        {"matn": "Hook juda muhim va uzunroq kirish gapi shu yerda.", "excitement": 9},
+        {"matn": "Qisqa.", "excitement": 2},
+        {"matn": "O'rtacha qiziq sahna haqida gap.", "excitement": 5},
+        {"matn": "Yana bir o'rta sahna.", "excitement": 3},
+        {"matn": "Cliffhanger va davomi botda.", "excitement": 8},
+    ]
+    durations = [20.0, 25.0, 30.0, 28.0, 22.0]
+    kept = choose_kept_indices(items, durations, max_total=120)
+
+    assert kept[0] == 0
+    assert kept[-1] == 4
+    assert 1 not in kept
+    assert sum(durations[i] for i in kept) <= 120
+    assert kept == [0, 2, 3, 4]
+
+
+def test_choose_kept_indices_never_drops_hook_or_ending():
+    from reels.render_commentary import choose_kept_indices
+
+    items = [
+        {"matn": "Hook"},
+        {"matn": "Orta bir"},
+        {"matn": "Orta ikki"},
+        {"matn": "Oxiri"},
+    ]
+    durations = [40.0, 40.0, 40.0, 40.0]
+    kept = choose_kept_indices(items, durations, max_total=90)
+
+    assert kept[0] == 0
+    assert kept[-1] == 3
+    assert len(kept) == 2
+
+
+def test_tts_cache_path_is_stable_for_same_text_and_rate(tmp_path):
+    from reels.render_commentary import tts_cache_path
+
+    first = tts_cache_path(tmp_path, "Salom dunyo", "+10%")
+    second = tts_cache_path(tmp_path, "Salom dunyo", "+10%")
+    other = tts_cache_path(tmp_path, "Salom dunyo", "+20%")
+
+    assert first == second
+    assert first != other
+    assert first.parent.name == "tts-cache"
+
+
+def test_cleanup_keeps_tts_cache_with_source(tmp_path, monkeypatch):
+    from reels.worker import cleanup_job_work, job_work_dir
+
+    monkeypatch.chdir(tmp_path)
+    work = job_work_dir(9, "commentary")
+    source = work / "source.mp4"
+    source.write_bytes(b"x" * 2048)
+    cache = work / "tts-cache"
+    cache.mkdir()
+    clip = cache / "abc.mp3"
+    clip.write_bytes(b"voice")
+    leftover = work / "voice-01.mp3"
+    leftover.write_bytes(b"tmp")
+
+    cleanup_job_work(9, "commentary", keep_source=True)
+
+    assert source.exists()
+    assert clip.exists()
+    assert not leftover.exists()
+
+
 def test_clip_filter_keeps_native_aspect_without_overlays():
     from reels.render import NATIVE_SCALE_FILTER, build_clip_filter
 
