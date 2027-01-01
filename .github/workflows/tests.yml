@@ -30,10 +30,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: PostgreSQL client o'rnatish
+      - name: PostgreSQL client va FFmpeg o'rnatish
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-client
+          sudo apt-get install -y postgresql-client ffmpeg fonts-noto-core fonts-dejavu-core
       - name: Kutubxonalarni o'rnatish
         run: |
           python -m pip install --upgrade pip

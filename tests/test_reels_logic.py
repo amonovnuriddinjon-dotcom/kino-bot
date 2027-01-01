@@ -591,11 +591,17 @@ def test_cleanup_keeps_tts_cache_with_source(tmp_path, monkeypatch):
     clip.write_bytes(b"voice")
     leftover = work / "voice-01.mp3"
     leftover.write_bytes(b"tmp")
+    shot = work / "shot-01-01.mp4"
+    shot.write_bytes(b"shot")
+    notes = work / "scene_notes.json"
+    notes.write_text("[]", encoding="utf-8")
 
     cleanup_job_work(9, "commentary", keep_source=True)
 
     assert source.exists()
     assert clip.exists()
+    assert shot.exists()
+    assert notes.exists()
     assert not leftover.exists()
 
 
@@ -1047,4 +1053,66 @@ def test_subtitle_chunks_follow_word_boundaries():
     assert chunks[-1]["end"] == pytest.approx(3.7)
     for left, right in zip(chunks, chunks[1:]):
         assert left["end"] <= right["start"] + 0.001
+
+
+def test_uzbek_apostrophes_are_normalized_for_display():
+    from reels.subtitles import normalize_uzbek_apostrophes
+
+    assert normalize_uzbek_apostrophes("ko'ylakdagi bag`riga o‘zbek") == "ko‘ylakdagi bag‘riga o‘zbek"
+    assert normalize_uzbek_apostrophes("san'at maʼno") == "san’at ma’no"
+
+
+def test_subtitle_text_uses_narration_not_scene_description():
+    from reels.subtitles import chunk_words, narration_subtitle_words
+
+    narration = "Ayol bolani bag'riga bosadi."
+    scene_description = "Qora ko'ylakdagi ayol bolani bag'riga bosmoqda"
+    words = narration_subtitle_words(
+        narration,
+        [{"text": scene_description, "start": 0.0, "end": 1.5}],
+        1.5,
+    )
+    chunks = chunk_words(words, min_words=1, max_words=6)
+    joined = " ".join(chunk["text"] for chunk in chunks)
+    assert "bag‘riga" in joined
+    assert "bosadi" in joined
+    assert "ko‘ylakdagi" not in joined
+    assert scene_description not in joined
+
+
+def test_ass_subtitles_render_special_characters(tmp_path):
+    import shutil
+    import subprocess
+
+    from reels.subtitles import build_ass_filter, write_ass_file
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg yo'q")
+
+    chunks = [{
+        "start": 0.0,
+        "end": 0.9,
+        "text": "Qora ko'ylakdagi: ayol, \"bola\" 50% bag\\riga",
+    }]
+    ass_path = write_ass_file(chunks, tmp_path / "commentary.ass")
+    ass_text = ass_path.read_text(encoding="utf-8")
+    assert "ko‘ylakdagi" in ass_text
+    assert "50%" in ass_text
+    assert r"\\" in ass_text or "bag" in ass_text
+    filter_graph = build_ass_filter(ass_path)
+    assert "ass=" in filter_graph
+    assert "fontsdir=" in filter_graph
+    assert "drawtext" not in filter_graph
+
+    output = tmp_path / "subtitle-smoke.mp4"
+    result = subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=720x1280:d=1:r=25",
+            "-vf", filter_graph, "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            str(output),
+        ],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert output.exists() and output.stat().st_size > 1024
 

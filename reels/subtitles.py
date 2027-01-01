@@ -1,4 +1,4 @@
-"""Sharh uchun so'z chegaralaridan 3–6 so'zlik subtitr bo'laklari."""
+"""Sharh uchun ASS subtitr: so'z chegaralari, o'zbek apostroflari va libass filter."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,6 +7,13 @@ FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 )
+APOSTROPHE_VARIANTS = {"'", "`", "´", "ʻ", "ʼ", "ʹ", "′", "‘", "’", "‛"}
+OG_LETTERS = set("oOgG")
+PLAY_RES_X = 720
+PLAY_RES_Y = 1280
+FONT_SIZE = 42
+OUTLINE = 4
+MARGIN_V = 160
 
 
 def subtitle_font() -> str:
@@ -14,6 +21,30 @@ def subtitle_font() -> str:
         if Path(path).exists():
             return path
     return FONT_CANDIDATES[-1]
+
+
+def subtitle_fontsdir() -> str:
+    return str(Path(subtitle_font()).parent)
+
+
+def subtitle_fontname() -> str:
+    font = Path(subtitle_font()).name.lower()
+    if "noto" in font:
+        return "Noto Sans"
+    return "DejaVu Sans"
+
+
+def normalize_uzbek_apostrophes(text: str) -> str:
+    """o/g dan keyin ‘ (U+2018), boshqa tutuq belgilarida ’ (U+2019)."""
+    chars = list(str(text or ""))
+    out: list[str] = []
+    for char in chars:
+        if char in APOSTROPHE_VARIANTS:
+            prev = out[-1] if out else ""
+            out.append("\u2018" if prev in OG_LETTERS else "\u2019")
+        else:
+            out.append(char)
+    return "".join(out)
 
 
 def chunk_words(words: list[dict], min_words: int = 3, max_words: int = 6) -> list[dict]:
@@ -65,6 +96,36 @@ def words_from_boundaries(boundaries: list[dict], fallback_text: str, duration: 
     ]
 
 
+def narration_subtitle_words(narration: str, boundaries: list[dict], duration: float) -> list[dict]:
+    """Subtitr matni faqat diktor (TTS) gapidan olinadi; sahna tavsifi ishlatilmaydi."""
+    spoken = " ".join(str(narration or "").split())
+    tokens = spoken.split()
+    timed = words_from_boundaries(boundaries, spoken, duration)
+    if tokens and len(tokens) == len(timed):
+        words = []
+        for token, item in zip(tokens, timed):
+            words.append({
+                "text": normalize_uzbek_apostrophes(token),
+                "start": item["start"],
+                "end": item["end"],
+            })
+        return words
+    if not tokens or duration <= 0:
+        return []
+    start = timed[0]["start"] if timed else 0.0
+    end = timed[-1]["end"] if timed else duration
+    span = max(0.12, end - start)
+    step = span / len(tokens)
+    return [
+        {
+            "text": normalize_uzbek_apostrophes(token),
+            "start": start + index * step,
+            "end": start + (index + 1) * step,
+        }
+        for index, token in enumerate(tokens)
+    ]
+
+
 def shift_chunks(chunks: list[dict], offset: float) -> list[dict]:
     shifted = []
     for chunk in chunks:
@@ -76,27 +137,96 @@ def shift_chunks(chunks: list[dict], offset: float) -> list[dict]:
     return shifted
 
 
-def escape_drawtext(text: str) -> str:
+def escape_ass_text(text: str) -> str:
+    cleaned = normalize_uzbek_apostrophes(text)
+    return (
+        cleaned.replace("\\", r"\\")
+        .replace("{", r"\{")
+        .replace("}", r"\}")
+        .replace("\n", r"\N")
+    )
+
+
+def wrap_ass_lines(text: str, max_chars: int = 28) -> str:
+    words = escape_ass_text(text).split()
+    if not words:
+        return ""
+    lines: list[str] = []
+    current = words[0]
+    for word in words[1:]:
+        candidate = f"{current} {word}"
+        if len(lines) == 0 and len(candidate) > max_chars:
+            lines.append(current)
+            current = word
+        elif len(lines) >= 1:
+            current = candidate
+        else:
+            current = candidate
+    lines.append(current)
+    if len(lines) > 2:
+        lines = [lines[0], " ".join(lines[1:])]
+    return r"\N".join(lines[:2])
+
+
+def _ass_time(seconds: float) -> str:
+    total = max(0.0, float(seconds))
+    hours = int(total // 3600)
+    minutes = int((total % 3600) // 60)
+    secs = total % 60
+    return f"{hours}:{minutes:02d}:{secs:05.2f}"
+
+
+def write_ass_file(chunks: list[dict], output: Path) -> Path:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fontname = subtitle_fontname()
+    lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {PLAY_RES_X}",
+        f"PlayResY: {PLAY_RES_Y}",
+        "WrapStyle: 0",
+        "ScaledBorderAndShadow: yes",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        (
+            f"Style: Default,{fontname},{FONT_SIZE},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,"
+            f"-1,0,0,0,100,100,0,0,1,{OUTLINE},0,2,36,36,{MARGIN_V},1"
+        ),
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for chunk in chunks:
+        text = wrap_ass_lines(str(chunk.get("text", "")))
+        if not text:
+            continue
+        lines.append(
+            "Dialogue: 0,{start},{end},Default,,0,0,0,,{text}".format(
+                start=_ass_time(chunk["start"]),
+                end=_ass_time(chunk["end"]),
+                text=text,
+            )
+        )
+    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return output
+
+
+def escape_ffmpeg_filter_path(path: str | Path) -> str:
+    text = Path(path).resolve().as_posix()
     return (
         text.replace("\\", r"\\")
         .replace(":", r"\:")
         .replace("'", r"\'")
-        .replace("%", r"\%")
+        .replace("[", r"\[")
+        .replace("]", r"\]")
+        .replace(",", r"\,")
     )
 
 
-def build_subtitle_filter(chunks: list[dict], fontfile: str | None = None) -> str:
-    font = fontfile or subtitle_font()
-    filters = []
-    for chunk in chunks:
-        text = escape_drawtext(chunk["text"])
-        filters.append(
-            "drawtext="
-            f"fontfile={font}:"
-            f"text='{text}':"
-            "fontcolor=white:fontsize=42:"
-            "borderw=4:bordercolor=black:"
-            "x=(w-text_w)/2:y=h-210:"
-            f"enable='between(t,{chunk['start']:.3f},{chunk['end']:.3f})'"
-        )
-    return ",".join(filters)
+def build_ass_filter(ass_path: Path, fontsdir: str | None = None) -> str:
+    ass = escape_ffmpeg_filter_path(ass_path)
+    fonts = escape_ffmpeg_filter_path(fontsdir or subtitle_fontsdir())
+    return f"ass={ass}:fontsdir={fonts}"
