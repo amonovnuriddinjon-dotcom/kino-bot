@@ -1,0 +1,26 @@
+{
+  "id": "nations",
+  "kind": "flag",
+  "titles": ["WHICH NATION WINS?", "BRAZIL VS ARGENTINA", "BEST NATIONAL TEAM?"],
+  "hashtags": ["#worldcup", "#football", "#brazil", "#argentina", "#nations", "#fifa"],
+  "entries": [
+    {"name": "Brazil", "color": "#009C3B", "image": "br"},
+    {"name": "Argentina", "color": "#74ACDF", "image": "ar"},
+    {"name": "France", "color": "#0055A4", "image": "fr"},
+    {"name": "Germany", "color": "#000000", "image": "de"},
+    {"name": "Spain", "color": "#AA151B", "image": "es"},
+    {"name": "England", "color": "#CF081F", "image": "gb-eng"},
+    {"name": "Portugal", "color": "#006600", "image": "pt"},
+    {"name": "Italy", "color": "#009246", "image": "it"},
+    {"name": "Netherlands", "color": "#FF6600", "image": "nl"},
+    {"name": "Belgium", "color": "#FDDA24", "image": "be"},
+    {"name": "Croatia", "color": "#FF0000", "image": "hr"},
+    {"name": "Uruguay", "color": "#0038A8", "image": "uy"},
+    {"name": "Morocco", "color": "#C1272D", "image": "ma"},
+    {"name": "Japan", "color": "#BC002D", "image": "jp"},
+    {"name": "USA", "color": "#3C3B6E", "image": "us"},
+    {"name": "Uzbekistan", "color": "#1EB53A", "image": "uz"},
+    {"name": "Mexico", "color": "#006847", "image": "mx"},
+    {"name": "Senegal", "color": "#00853F", "image": "sn"}
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "drinks",
+  "kind": "brand",
+  "titles": ["WHICH DRINK WINS?", "COKE VS PEPSI", "BEST ENERGY DRINK?"],
+  "hashtags": ["#drinks", "#cocacola", "#pepsi", "#redbull", "#soda", "#energydrink"],
+  "entries": [
+    {"name": "Coca-Cola", "color": "#F40009", "image": "Coca-Cola"},
+    {"name": "Pepsi", "color": "#004B93", "image": "Pepsi"},
+    {"name": "Red Bull", "color": "#DB0A40", "image": "Red Bull"},
+    {"name": "Monster", "color": "#8DC63F", "image": "Monster Energy"},
+    {"name": "Sprite", "color": "#00A651", "image": "Sprite (drink)"},
+    {"name": "Fanta", "color": "#FF8300", "image": "Fanta"},
+    {"name": "Dr Pepper", "color": "#8B1E3F", "image": "Dr Pepper"},
+    {"name": "Mountain Dew", "color": "#B6FF00", "image": "Mountain Dew"},
+    {"name": "Gatorade", "color": "#F15A22", "image": "Gatorade"},
+    {"name": "Powerade", "color": "#0057B8", "image": "Powerade"},
+    {"name": "Prime", "color": "#111111", "image": "Prime (drink)"},
+    {"name": "Celsius", "color": "#F15A29", "image": "Celsius Holdings"},
+    {"name": "Rockstar", "color": "#FFD100", "image": "Rockstar (drink)"},
+    {"name": "7 Up", "color": "#007A33", "image": "7 Up"},
+    {"name": "Mirinda", "color": "#FF6A00", "image": "Mirinda"},
+    {"name": "Schweppes", "color": "#F7D117", "image": "Schweppes"}
+  ]
+}

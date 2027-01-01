@@ -1,0 +1,26 @@
+{
+  "id": "cars",
+  "kind": "brand",
+  "titles": ["WHICH CAR BRAND WINS?", "BMW VS MERCEDES", "BEST CAR BRAND?"],
+  "hashtags": ["#cars", "#bmw", "#mercedes", "#ferrari", "#toyota", "#tesla"],
+  "entries": [
+    {"name": "BMW", "color": "#1C69D4", "image": "BMW"},
+    {"name": "Mercedes", "color": "#00ADEF", "image": "Mercedes-Benz"},
+    {"name": "Audi", "color": "#BB0A30", "image": "Audi"},
+    {"name": "Toyota", "color": "#EB0A1E", "image": "Toyota"},
+    {"name": "Tesla", "color": "#CC0000", "image": "Tesla, Inc."},
+    {"name": "Ferrari", "color": "#FF2800", "image": "Ferrari"},
+    {"name": "Lamborghini", "color": "#DDB321", "image": "Lamborghini"},
+    {"name": "Porsche", "color": "#B12B28", "image": "Porsche"},
+    {"name": "Chevrolet", "color": "#D4A017", "image": "Chevrolet"},
+    {"name": "Hyundai", "color": "#002C5F", "image": "Hyundai Motor Company"},
+    {"name": "Kia", "color": "#05141F", "image": "Kia"},
+    {"name": "BYD", "color": "#1E4D8C", "image": "BYD Auto"},
+    {"name": "Ford", "color": "#003478", "image": "Ford Motor Company"},
+    {"name": "Honda", "color": "#E40521", "image": "Honda"},
+    {"name": "Nissan", "color": "#C3002F", "image": "Nissan"},
+    {"name": "Volkswagen", "color": "#001E50", "image": "Volkswagen"},
+    {"name": "Lexus", "color": "#1A1A1A", "image": "Lexus"},
+    {"name": "McLaren", "color": "#FF8000", "image": "McLaren Automotive"}
+  ]
+}

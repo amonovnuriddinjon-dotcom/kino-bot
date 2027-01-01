@@ -1,0 +1,24 @@
+{
+  "id": "sportswear",
+  "kind": "brand",
+  "titles": ["NIKE VS ADIDAS", "WHICH SPORTSWEAR WINS?", "BEST SPORTS BRAND?"],
+  "hashtags": ["#nike", "#adidas", "#sportswear", "#puma", "#sneakers", "#fashion"],
+  "entries": [
+    {"name": "Nike", "color": "#111111", "image": "Nike, Inc."},
+    {"name": "Adidas", "color": "#000000", "image": "Adidas"},
+    {"name": "Puma", "color": "#D71920", "image": "Puma (brand)"},
+    {"name": "Under Armour", "color": "#1D1D1D", "image": "Under Armour"},
+    {"name": "New Balance", "color": "#CF0A2C", "image": "New Balance"},
+    {"name": "Reebok", "color": "#E41E26", "image": "Reebok"},
+    {"name": "Asics", "color": "#001E62", "image": "Asics"},
+    {"name": "Fila", "color": "#002F6C", "image": "Fila (company)"},
+    {"name": "Converse", "color": "#000000", "image": "Converse (brand)"},
+    {"name": "Vans", "color": "#C8102E", "image": "Vans"},
+    {"name": "Jordan", "color": "#CE1141", "image": "Jordan Brand"},
+    {"name": "Lululemon", "color": "#D31334", "image": "Lululemon Athletica"},
+    {"name": "Gymshark", "color": "#1A1A1A", "image": "Gymshark"},
+    {"name": "Umbro", "color": "#0033A0", "image": "Umbro"},
+    {"name": "Kappa", "color": "#000000", "image": "Kappa (company)"},
+    {"name": "Diadora", "color": "#0055A5", "image": "Diadora"}
+  ]
+}
