@@ -473,14 +473,14 @@ def test_new_movies_enqueue_commentary_by_default():
 def test_commentary_render_uses_720x1280_centered_frame():
     from reels.render_commentary import FRAME_HEIGHT, FRAME_WIDTH, build_commentary_filter, parse_crop_ratio
 
-    graph = build_commentary_filter((1920, 804, 0, 138), parse_crop_ratio("4:3"))
-    assert FRAME_WIDTH == 720
-    assert FRAME_HEIGHT == 1280
+    graph = build_commentary_filter((1920, 804, 0, 138), parse_crop_ratio("4:3"), "letterbox")
+    assert FRAME_WIDTH == 1080
+    assert FRAME_HEIGHT == 1920
     assert "crop=1920:804:0:138" in graph
-    assert "min(iw,ih*1.333333)" in graph
-    assert "scale=720:666:force_original_aspect_ratio=increase" in graph
-    assert "crop=720:666" in graph
-    assert "pad=720:1280:(ow-iw)/2:(oh-ih)/2:black" in graph
+    assert "scale=1080:-2" in graph
+    assert "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black" in graph
+    crop_graph = build_commentary_filter(None, parse_crop_ratio("4:3"), "crop")
+    assert "min(iw,ih*1.333333)" in crop_graph
     assert parse_crop_ratio("4:3") == pytest.approx(4 / 3)
 
 
@@ -1021,8 +1021,8 @@ def test_pick_shots_matches_sentence_and_avoids_reuse():
         scenes, used, 4.0,
     )
 
-    assert 1 <= len(first) <= 2
-    assert all(3.0 <= shot["oxiri"] - shot["boshi"] <= HARD_MAX_SHOT + 0.05 for shot in first + second)
+    assert 1 <= len(first) <= 4
+    assert all(1.5 <= shot["oxiri"] - shot["boshi"] <= HARD_MAX_SHOT + 0.05 for shot in first + second)
     assert {shot["id"] for shot in first}.isdisjoint({shot["id"] for shot in second})
     assert first[0]["boshi"] <= first[-1]["boshi"]
     assert 1 in used and 2 in used
@@ -1127,7 +1127,7 @@ def test_fallback_shot_map_follows_timeline_and_dialogue():
     assert starts == sorted(starts)
     for item in mapped:
         for shot in item.get("shots") or []:
-            assert 3.0 <= shot["end"] - shot["start"] <= 7.05
+            assert 1.5 <= shot["end"] - shot["start"] <= 4.05
 
 
 def test_subtitle_text_uses_narration_not_scene_description():
@@ -1175,7 +1175,7 @@ def test_ass_subtitles_render_special_characters(tmp_path):
     output = tmp_path / "subtitle-smoke.mp4"
     result = subprocess.run(
         [
-            "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=720x1280:d=1:r=25",
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:d=1:r=25",
             "-vf", filter_graph, "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
             str(output),
         ],
@@ -1227,7 +1227,7 @@ def test_parse_gemini_story_repairs_timestamps_and_order():
         assert item["shots"]
         for shot in item["shots"]:
             assert 0 <= shot["start"] < shot["end"] <= 120
-            assert 3.0 <= shot["end"] - shot["start"] <= 7.05
+            assert 1.5 <= shot["end"] - shot["start"] <= 4.05
             assert shot["start"] + 0.01 >= previous - 8.0
             previous = shot["end"]
     assert items[0]["boshi"] <= items[-1]["oxiri"]

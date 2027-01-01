@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     gemini_tts_model: str = "gemini-3.8-flash-tts"
     gemini_tts_fallback_model: str = "gemini-3.8-flash-lite-tts"
     gemini_tts_voice: str = "Charon"
+    reels_layout: str = "letterbox"
+    reels_original_audio_volume: float = 0.05
+    reels_bgm_volume: float = 0.12
+    reels_bgm: str = "on"
 
     @field_validator("reels_auto_approve", "reels_subtitles", "reels_deepseek_polish", mode="before")
     @classmethod

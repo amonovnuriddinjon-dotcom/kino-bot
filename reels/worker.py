@@ -522,10 +522,11 @@ async def _save_movie_notes(sessionmaker, movie_id: int, notes: list[dict]) -> N
         await session.commit()
 
 
-async def _refine_commentary_shots(video, commentary, work, settings, duration, notes=None) -> list[dict]:
+async def _refine_commentary_shots(video, commentary, work, settings, duration, notes=None, movie_id: int = 0) -> list[dict]:
     part = story_part_seconds(duration, settings.reels_story_part_minutes)
     try:
-        cuts = await asyncio.to_thread(detect_scene_boundaries, video)
+        from reels.detect import detect_shot_cuts_cached
+        cuts = await asyncio.to_thread(detect_shot_cuts_cached, video, movie_id, work)
     except Exception:
         log.exception("Sahna kesish nuqtalari topilmadi; shotlar kesilmasdan qoladi.")
         cuts = []
@@ -647,7 +648,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                         settings.reels_chunk_minutes * 60.0,
                     )
                     commentary = await _refine_commentary_shots(
-                        video, commentary, work, settings, duration, scene_notes,
+                        video, commentary, work, settings, duration, scene_notes, code,
                     )
                     payload["scene_notes"] = scene_notes
                     payload["pipeline"] = pipeline
@@ -725,7 +726,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                     scene_notes, settings.reels_min_words, settings.reels_max_words,
                 )
                 commentary = await _refine_commentary_shots(
-                    video, commentary, work, settings, duration, scene_notes,
+                    video, commentary, work, settings, duration, scene_notes, code,
                 )
                 payload["pipeline"] = "transcript-keyframes"
                 async with sessionmaker() as session:
@@ -775,6 +776,11 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             tts_model=settings.gemini_tts_model,
             tts_fallback_model=settings.gemini_tts_fallback_model,
             tts_voice=settings.gemini_tts_voice,
+            layout=settings.reels_layout,
+            movie_title=title,
+            original_audio_volume=settings.reels_original_audio_volume,
+            bgm_volume=settings.reels_bgm_volume,
+            bgm_enabled=str(settings.reels_bgm).strip().lower() not in {"0", "false", "off", "no"},
         )
         voice_used = "noma'lum"
         voice_file = work / "tts-voice.txt"

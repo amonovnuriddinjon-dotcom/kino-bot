@@ -126,7 +126,7 @@ def scene_drama_score(note: dict) -> float:
 def select_visual_hook_shot(notes: list[dict], part_seconds: float, shot_seconds: float = 4.0) -> dict:
     """Birinchi qismdagi eng dramatik kadr; film ochilishini iloji boricha olmaydi."""
     part_seconds = max(3.0, float(part_seconds))
-    shot_seconds = min(7.0, max(3.0, float(shot_seconds)))
+    shot_seconds = min(4.0, max(1.5, float(shot_seconds)))
     ranked = []
     for note in notes or []:
         try:
@@ -153,8 +153,8 @@ def select_visual_hook_shot(notes: list[dict], part_seconds: float, shot_seconds
     mid = start + max(0.0, (end - start) / 2.0)
     left = max(0.0, mid - shot_seconds / 2.0)
     right = min(part_seconds, left + shot_seconds)
-    if right - left < 3.0:
-        right = min(part_seconds, left + 3.0)
+    if right - left < 1.5:
+        right = min(part_seconds, left + 1.5)
     return {"start": round(left, 3), "end": round(right, 3), "score": round(_score, 3)}
 
 

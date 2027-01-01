@@ -55,12 +55,12 @@ def test_shot_plan_constraints_cover_tts_without_overlap():
     previous = -0.01
     for index, item in enumerate(planned):
         shots = item["shots"]
-        assert 1 <= len(shots) <= 2
+        assert 1 <= len(shots) <= 4
         covered = 0.0
         for shot in shots:
             duration = shot["end"] - shot["start"]
             assert 0 <= shot["start"] < shot["end"] <= 40.0
-            assert duration >= 3.0 - 0.01
+            assert duration >= 1.5 - 0.01
             assert shot["start"] + 0.001 >= previous
             previous = shot["end"]
             covered += duration

@@ -1,0 +1,9 @@
+NarratoAI (https://github.com/linyqh/NarratoAI)
+Copyright (c) 2024 linyq
+Licensed under the MIT License.
+
+This project adapts prompt structure and audio-mix ideas from NarratoAI's
+film/TV commentary pipeline: timestamped scene notes, narration-to-clip
+matching, and separate voice / original / BGM volume controls.
+The adapted code lives in reels/script.py, reels/shots.py, and
+reels/render_commentary.py. No NarratoAI source files are vendored.
