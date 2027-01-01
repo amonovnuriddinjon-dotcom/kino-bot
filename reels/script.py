@@ -195,12 +195,12 @@ def _commentary_prompt(segments: list[dict], duration: float, plot_context: str,
     scene_blob = json.dumps(scenes or [], ensure_ascii=False)
     prompt = (
         "Sen viral o'zbekcha 'kino sharh' Reels diktorisan. Subtitrlar va sahna tavsiflaridan "
-        "60–90 soniyalik uzluksiz syujet sharhini yoz. Birinchi gap kuchli hook bo'lsin. "
+        "taxminan 70–100 soniyalik uzluksiz syujet sharhini yoz. Birinchi gap kuchli hook bo'lsin. "
         "Voqeani tartib bilan, jonli va tushunarli qilib ayt. Eng qiziq sahnalarni tanla. "
         "Oxirida cliffhanger yoki burilish oldidan to'xta; film sirini to'liq ochma. "
         "Har bir bo'lak FAQAT berilgan sahna oralig'idagi haqiqiy start/end vaqtlardan foydalansin. "
         "Sahna ro'yxatida yo'q vaqtni o'ylab topma. Transkriptda yoki sahna tavsifida yo'q voqeani to'qima. "
-        "8–24 ta bo'lak qaytar. Har bir kino oralig'i 2–18 soniya bo'lsin. Jami taxminan 140–220 so'z. "
+        "8–24 ta bo'lak qaytar. Har bir kino oralig'i 2–18 soniya bo'lsin. Jami taxminan 180–250 so'z. "
         "Faqat JSON obyekt qaytar: {\"segments\":[{\"boshi\":12.5,\"oxiri\":20.0,\"matn\":\"...\"}]}. "
         f"Video davomiyligi: {duration:.2f} soniya. "
         f"Admin syujet izohi: {plot_context[:3000]}. "

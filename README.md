@@ -92,11 +92,11 @@ Yangi kino qo'shilganda sharhli Reels avtomatik navbatga tushadi. Qo'lda: `/addc
 
 1. Worker mavjud o'zbekcha transkriptni ishlatadi; topilmasa to'liq transkripsiya va tarjima qiladi.
 2. PySceneDetect sahnalarni ajratadi, har sahndan kichik kadr olinadi va Gemini sahna tavsifini yozadi. Gemini ishlamasa, faqat subtitr ishlatiladi.
-3. DeepSeek subtitr + sahna vaqtlariga tayanib 60–90 soniyalik o'zbekcha sharh yozadi. Vaqtlar sahna oralig'idan olinadi.
+3. DeepSeek subtitr + sahna vaqtlariga tayanib taxminan 70–100 soniyalik o'zbekcha sharh yozadi. Vaqtlar sahna oralig'idan olinadi.
 4. `REELS_AUTO_APPROVE=true` bo'lsa ssenariy tasdiqsiz renderga o'tadi. `false` bo'lsa admin tasdiqlashi, tahrirlashi yoki qayta yozdirishi mumkin.
 5. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga aylantiriladi.
 6. FFmpeg kinoni 720×1280 qora fon markaziga joylaydi; asl ovoz o'chiriladi, faqat diktor eshitiladi. Kesimlar sharhga mos keladi.
-7. Video 60–90 soniya va 50 MB dan kichik bo'lishi tekshiriladi; tayyor video adminlarga yuboriladi.
+7. Sharh ovozi 45–120 soniya oralig'ida bo'lishi kutiladi; uzun bo'lsa tezroq ovoz yoki o'rta bo'laklar qisqartiriladi. Video 50 MB dan kichik bo'lishi tekshiriladi; tayyor video adminlarga yuboriladi.
 
 Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
 
