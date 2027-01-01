@@ -89,12 +89,12 @@ Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions`
 
 Yangi kino qo'shilganda bitta sharhli Reels avtomatik navbatga tushadi. Qo'lda: `/addcommentary KINO_KODI`.
 
-1. Worker mavjud o'zbekcha transkriptni ishlatadi; topilmasa to'liq transkripsiya va tarjima qiladi.
-2. PySceneDetect sahnalarni ajratadi, har sahndan kichik kadr olinadi va Gemini sahna tavsifini yozadi. Gemini ishlamasa, faqat subtitr ishlatiladi.
-3. DeepSeek avval transkriptga tayanib 150–210 so'zlik uzluksiz syujet hikoyasini yozadi. Kadr tavsifi taqiqlanadi. Keyin har gap uchun mos sahna kadrlari tanlanadi; DeepSeek ishlamasa vaqt va dialog kalit so'zlari bo'yicha zaxira tanlov ishlatiladi.
+1. Asosiy yo'l: Gemini filmning birinchi qismini (35% yoki `REELS_STORY_PART_MINUTES`, standart 40 daqiqa) ovoz bilan ko'rib, 150–210 so'zlik o'zbekcha hikoya va har gap uchun 3–7 soniyalik shot vaqtlarini yozadi. Hikoya faqat setup va birinchi konfliktni aytadi, cliffhangerda to'xtaydi.
+2. `REELS_DEEPSEEK_POLISH=true` bo'lsa DeepSeek faqat tilni silliqlaydi; ma'no va vaqtlar saqlanadi.
+3. Gemini yuklash yoki kvota ishlamasa, zaxira yo'l ishlatiladi: transkript + kadr izohlari, keyin sekinroq 3–7 soniyalik shotlar.
 4. `REELS_AUTO_APPROVE=true` bo'lsa ssenariy tasdiqsiz renderga o'tadi. `false` bo'lsa admin tasdiqlashi, tahrirlashi yoki qayta yozdirishi mumkin.
 5. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga `+8%` tezlik va `+2Hz` pitch bilan aylantiriladi.
-6. Qora hoshiya kesiladi, kadr ~4:3 qilib yonlari olinadi va 720 kenglikka to'ldiriladi; yuqori/pastida qora joy qoladi. Har gap uchun 1.2–3 soniyalik 2–4 kadr montaj qilinadi.
+6. Qora hoshiya kesiladi, kadr ~4:3 qilib yonlari olinadi va 720 kenglikka to'ldiriladi; yuqori/pastida qora joy qoladi. Har gap uchun 3–7 soniyalik 1–2 kadr montaj qilinadi; diktor uzunroq gapirsa, shot uzaytiriladi.
 7. Diktor ovozi ustida, kino ovozi ~8% va ducking bilan, kayfiyatga mos yengil fon ~10% qo'shiladi. Yakuniy mix -14 LUFS ga normalizatsiya qilinadi.
 8. `REELS_SUBTITLES=true` bo'lsa pastki qora joyda 3–6 so'zlik yirik o'zbekcha subtitr chiqadi. Kino kodi yozuvi qo'yilmaydi.
 9. Sharh ovozi 45–120 soniya oralig'ida bo'lishi kutiladi; uzun bo'lsa tezroq ovoz yoki o'rta bo'laklar qisqartiriladi. Video 50 MB dan kichik bo'lishi tekshiriladi.

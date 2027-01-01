@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+from pathlib import Path
 
 from openai import OpenAI
 
@@ -366,9 +367,9 @@ def fallback_shot_map(
         ranked.sort(key=lambda row: (-row[0], row[1]))
         remaining_after = count - index - 1
         reserve = remaining_after
-        take = min(3, max(1, len(ranked) - reserve))
+        take = min(2, max(1, len(ranked) - reserve))
         if take < 2 and len(ranked) >= 2 and remaining_after == 0:
-            take = min(3, len(ranked))
+            take = min(2, len(ranked))
         chosen = ranked[:take]
         chosen.sort(key=lambda row: row[1])
         shots = []
@@ -381,6 +382,19 @@ def fallback_shot_map(
             item["boshi"] = round(float(chosen[0][3].get("start", chosen[0][3].get("boshi", item["boshi"]))), 3)
             item["oxiri"] = round(float(chosen[-1][3].get("end", chosen[-1][3].get("oxiri", item["oxiri"]))), 3)
         item["sahnalar"] = shots
+        timed = []
+        for sid in [shot["id"] for shot in shots]:
+            scene = next((scene for scene in scenes or [] if _scene_id(scene, -1) == sid), None)
+            if not scene:
+                continue
+            start = float(scene.get("start", scene.get("boshi", 0.0)))
+            end = float(scene.get("end", scene.get("oxiri", start + 5.0)))
+            if end - start > 7.0:
+                end = start + 7.0
+            if end - start < 3.0:
+                end = start + 3.0
+            timed.append({"start": round(start, 3), "end": round(end, 3)})
+        item["shots"] = timed
         mapped.append(item)
     return mapped
 
@@ -403,16 +417,27 @@ def apply_shot_matches(segments: list[dict], matches: list[dict], scenes: list[d
             if sid in by_id and sid not in used:
                 ids.append(sid)
                 used.add(sid)
-        ids = ids[:4]
+        ids = ids[:2]
         item = dict(segment)
         item["sahnalar"] = [{"id": sid} for sid in ids]
+        shots = []
         if ids:
             first = by_id[ids[0]]
             last = by_id[ids[-1]]
             item["boshi"] = round(float(first.get("start", first.get("boshi", item["boshi"]))), 3)
             item["oxiri"] = round(float(last.get("end", last.get("oxiri", item["oxiri"]))), 3)
+            for sid in ids:
+                scene = by_id[sid]
+                start = float(scene.get("start", scene.get("boshi", 0.0)))
+                end = float(scene.get("end", scene.get("oxiri", start + 5.0)))
+                if end - start > 7.0:
+                    end = start + 7.0
+                if end - start < 3.0:
+                    end = start + 3.0
+                shots.append({"start": round(start, 3), "end": round(end, 3)})
+        item["shots"] = shots
         updated.append(item)
-    if any(len(item.get("sahnalar") or []) < 2 for item in updated):
+    if any(len(item.get("sahnalar") or []) < 1 for item in updated):
         raise ValueError("Sahna moslash yetarli emas.")
     return updated
 
@@ -461,10 +486,11 @@ def _shot_prompt(segments: list[dict], scenes: list[dict], transcript: list[dict
             "dialogue": nearby_transcript(transcript, start, end)[:240],
         })
     return (
-        "Har bir sharh gapi uchun shu gap mazmuniga mos 2–4 ta sahna id tanla. "
+        "Har bir sharh gapi uchun shu gap mazmuniga mos 1–2 ta sahna id tanla. "
+        "Shotlar tabiiy 3–7 soniya bo'lsin, tez kesma qilma. "
         "Sahna tavsifi va yaqin dialogga qara. Sahnalar hikoya/vaqt tartibida bo'lsin, "
         "kichik sakrash mumkin, bir sahna qayta ishlatilmasin. "
-        "Faqat JSON qaytar: {\"matches\":[{\"index\":1,\"sahnalar\":[3,5,8]}]}. "
+        "Faqat JSON qaytar: {\"matches\":[{\"index\":1,\"sahnalar\":[3,5]}]}. "
         f"Gaplar: {json.dumps(compact_segments, ensure_ascii=False)}. "
         f"Sahnalar: {json.dumps(compact_scenes, ensure_ascii=False)[:18000]}"
     )
@@ -518,6 +544,145 @@ def generate_commentary(segments: list[dict], duration: float, api_key: str,
     if mood:
         for item in items:
             item["kayfiyat"] = mood
+    return items
+
+
+def _gemini_response_json(response: dict) -> dict:
+    candidates = response.get("candidates") or []
+    if not candidates:
+        reason = (response.get("promptFeedback") or {}).get("blockReason", "javob bo'sh")
+        raise ValueError(f"Gemini sharh qaytarmadi ({reason}).")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    content = "".join(str(part.get("text", "")) for part in parts if not part.get("thought")).strip()
+    if content.startswith("```"):
+        content = content.strip("`")
+        if content.lower().startswith("json"):
+            content = content[4:]
+        content = content.strip()
+    data = json.loads(content)
+    if not isinstance(data, dict):
+        raise ValueError("Gemini sharh JSON obyekt emas.")
+    return data
+
+
+def repair_story_shots(raw_shots: list, part_seconds: float, previous_end: float = 0.0) -> list[dict]:
+    shots = []
+    cursor = max(0.0, previous_end - 8.0)
+    for entry in raw_shots or []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            start = float(entry.get("start", entry.get("boshi")))
+            end = float(entry.get("end", entry.get("oxiri")))
+        except (TypeError, ValueError):
+            continue
+        start = max(0.0, min(start, part_seconds))
+        end = max(0.0, min(end, part_seconds))
+        if start < cursor:
+            start = cursor
+        if end <= start:
+            end = min(part_seconds, start + 3.0)
+        if end - start < 3.0:
+            end = min(part_seconds, start + 3.0)
+        if end - start > 7.0:
+            end = start + 7.0
+        if end <= start:
+            continue
+        shots.append({"start": round(start, 3), "end": round(end, 3)})
+        cursor = end
+        if len(shots) >= 2:
+            break
+    return shots
+
+
+def parse_gemini_story(response: dict, part_seconds: float) -> list[dict]:
+    data = response if "story" in response else _gemini_response_json(response)
+    raw_story = data.get("story") or []
+    if not isinstance(raw_story, list) or not raw_story:
+        raise ValueError("Gemini hikoya ro'yxatini qaytarmadi.")
+    items = []
+    previous_end = 0.0
+    texts = []
+    for entry in raw_story:
+        if not isinstance(entry, dict):
+            continue
+        text = _clean_text(entry.get("text", entry.get("matn", "")))
+        if not text:
+            continue
+        shots = repair_story_shots(entry.get("shots") or [], part_seconds, previous_end)
+        if not shots:
+            start = min(part_seconds, previous_end)
+            shots = [{"start": round(start, 3), "end": round(min(part_seconds, start + 5.0), 3)}]
+        previous_end = shots[-1]["end"]
+        texts.append(text)
+        items.append({
+            "boshi": shots[0]["start"],
+            "oxiri": shots[-1]["end"],
+            "matn": text,
+            "shots": shots,
+            "sahnalar": [],
+            "kayfiyat": "",
+        })
+    if not 8 <= len(items) <= 20:
+        raise ValueError(f"Hikoya {len(items)} gap; 8–20 oralig'ida bo'lishi kerak.")
+    validate_story_text(" ".join(texts))
+    return items
+
+
+def polish_story_with_deepseek(items: list[dict], api_key: str, model: str) -> list[dict]:
+    if not api_key or not items:
+        return items
+    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com", max_retries=3)
+    payload = [{"index": index, "matn": item["matn"]} for index, item in enumerate(items, 1)]
+    prompt = (
+        "Quyidagi o'zbekcha sharh gaplarini faqat til jihatidan silliqlashtir. "
+        "Ma'noni, gaplar sonini va tartibini o'zgartirma. Uzunlikni saqla. "
+        "Kadr tavsifi qo'shma. Faqat JSON qaytar: {\"segments\":[{\"index\":1,\"matn\":\"...\"}]}. "
+        f"Gaplar: {json.dumps(payload, ensure_ascii=False)}"
+    )
+    try:
+        data = _deepseek_json(client, model, prompt)
+        polished = data.get("segments") or []
+        by_index = {}
+        for entry in polished:
+            if isinstance(entry, dict) and entry.get("matn"):
+                by_index[int(entry.get("index", 0))] = _clean_text(entry["matn"])
+        updated = []
+        for index, item in enumerate(items, 1):
+            text = by_index.get(index) or item["matn"]
+            updated.append({**item, "matn": text})
+        validate_story_text(" ".join(item["matn"] for item in updated))
+        return updated
+    except Exception as exc:
+        log.warning("DeepSeek til silliqlashi o'tkazib yuborildi: %s", exc)
+        return items
+
+
+def generate_story_from_video(
+    video: Path,
+    work: Path,
+    duration: float,
+    api_key: str,
+    model: str,
+    plot_context: str = "",
+    max_minutes: float = 40.0,
+    deepseek_key: str = "",
+    deepseek_model: str = "deepseek-chat",
+    polish: bool = True,
+) -> list[dict]:
+    from reels.gemini_video import watch_story_part
+    from reels.story_part import build_story_proxy, story_part_seconds
+
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY yo'q.")
+    part = story_part_seconds(duration, max_minutes)
+    proxy = work / "story-proxy.mp4"
+    build_story_proxy(video, proxy, part)
+    response = watch_story_part(proxy, api_key, model, part, plot_context)
+    items = parse_gemini_story(response, part)
+    if polish:
+        items = polish_story_with_deepseek(items, deepseek_key, deepseek_model)
+    log.info("Gemini video sharhi tayyor: %s ta gap, qism %.1f s", len(items), part)
     return items
 
 

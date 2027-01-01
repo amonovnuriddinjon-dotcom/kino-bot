@@ -1,13 +1,13 @@
-"""Sharh gapiga mos tezkor kadrlar tanlash."""
+"""Sharh gapiga mos tabiiy uzunlikdagi kadrlar tanlash."""
 from __future__ import annotations
 
 import re
 
-MIN_SHOT = 1.2
-MAX_SHOT = 3.0
-HARD_MAX_SHOT = 3.5
-MIN_SHOTS = 2
-MAX_SHOTS = 4
+MIN_SHOT = 3.0
+MAX_SHOT = 7.0
+HARD_MAX_SHOT = 7.0
+MIN_SHOTS = 1
+MAX_SHOTS = 2
 
 
 def _tokens(text: str) -> set[str]:
@@ -27,12 +27,12 @@ def _scene_window(scene: dict, length: float) -> tuple[float, float]:
     if end <= start:
         end = start + length
     available = end - start
-    take = min(HARD_MAX_SHOT, max(MIN_SHOT, min(length, available if available > 0 else length)))
+    take = min(MAX_SHOT, max(MIN_SHOT, min(length, available if available > 0 else length)))
     mid = start + available / 2.0
     left = max(start, mid - take / 2.0)
     right = min(end, left + take)
     if right - left < MIN_SHOT:
-        right = min(end, left + MIN_SHOT)
+        right = left + MIN_SHOT
     return round(left, 3), round(right, 3)
 
 
@@ -42,6 +42,8 @@ def requested_scene_ids(item: dict) -> list[int]:
     if not isinstance(raw, list):
         return ids
     for entry in raw:
+        if isinstance(entry, dict) and ("start" in entry or "boshi" in entry) and "id" not in entry:
+            continue
         if isinstance(entry, dict):
             value = entry.get("id", entry.get("scene_id"))
         else:
@@ -51,6 +53,24 @@ def requested_scene_ids(item: dict) -> list[int]:
         except (TypeError, ValueError):
             continue
     return ids
+
+
+def explicit_shots(item: dict) -> list[dict]:
+    raw = item.get("shots") or []
+    shots = []
+    if not isinstance(raw, list):
+        return shots
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            start = float(entry.get("start", entry.get("boshi")))
+            end = float(entry.get("end", entry.get("oxiri")))
+        except (TypeError, ValueError):
+            continue
+        if end > start:
+            shots.append({"id": entry.get("id", -1), "boshi": round(start, 3), "oxiri": round(end, 3)})
+    return shots[:MAX_SHOTS]
 
 
 def score_scene(sentence: str, scene: dict) -> float:
@@ -63,18 +83,34 @@ def score_scene(sentence: str, scene: dict) -> float:
     return overlap * 3.0 + excitement
 
 
+def fit_shots_to_voice(shots: list[dict], voice_duration: float, movie_duration: float | None = None) -> list[dict]:
+    if not shots:
+        return shots
+    fitted = [dict(shot) for shot in shots]
+    total = sum(max(0.0, float(shot["oxiri"]) - float(shot["boshi"])) for shot in fitted)
+    if voice_duration > total:
+        extra = voice_duration - total
+        last = fitted[-1]
+        new_end = float(last["oxiri"]) + extra
+        if movie_duration is not None:
+            new_end = min(movie_duration, new_end)
+        last["oxiri"] = round(max(float(last["boshi"]) + 0.4, new_end), 3)
+    return fitted
+
+
 def pick_shots_for_segment(
     item: dict,
     scenes: list[dict],
     used: set[int],
     voice_duration: float,
 ) -> list[dict]:
+    ready = explicit_shots(item)
+    if ready:
+        return ready
     sentence = str(item.get("matn", ""))
-    target = max(voice_duration, MIN_SHOT * MIN_SHOTS)
-    shot_count = MIN_SHOTS if target < 4.5 else min(MAX_SHOTS, max(MIN_SHOTS, int(round(target / 2.2))))
-    while shot_count < MAX_SHOTS and target / shot_count > HARD_MAX_SHOT:
-        shot_count += 1
-    shot_len = min(HARD_MAX_SHOT, max(MIN_SHOT, min(MAX_SHOT, target / shot_count)))
+    target = max(voice_duration, MIN_SHOT)
+    shot_count = 1 if target <= MAX_SHOT else 2
+    shot_len = min(MAX_SHOT, max(MIN_SHOT, target / shot_count))
 
     indexed = []
     for index, scene in enumerate(scenes or []):
@@ -102,21 +138,13 @@ def pick_shots_for_segment(
     if not chosen:
         start = float(item.get("boshi", 0.0))
         end = float(item.get("oxiri", start + shot_len))
-        chosen = [(-1, {"start": start, "end": end, "description": sentence})]
+        chosen = [(-1, {"start": start, "end": max(end, start + shot_len), "description": sentence})]
 
     chosen.sort(key=lambda row: float(row[1].get("start", 0.0)))
     shots = []
     for sid, scene in chosen:
         start, end = _scene_window(scene, shot_len)
-        if end - start > HARD_MAX_SHOT:
-            end = start + HARD_MAX_SHOT
         shots.append({"id": sid, "boshi": start, "oxiri": round(end, 3)})
         if sid >= 0:
             used.add(sid)
-    while shots and target / len(shots) > HARD_MAX_SHOT and len(shots) < MAX_SHOTS:
-        last = shots[-1]
-        span = max(MIN_SHOT, (last["oxiri"] - last["boshi"]) / 2.0)
-        mid = last["boshi"] + span
-        shots[-1] = {**last, "oxiri": round(mid, 3)}
-        shots.append({"id": last["id"], "boshi": round(mid, 3), "oxiri": round(min(last["oxiri"] + span, mid + HARD_MAX_SHOT), 3)})
     return shots
