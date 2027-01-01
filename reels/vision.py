@@ -116,6 +116,7 @@ def _parse_scene_notes(response: dict, batch: list[dict]) -> list[dict]:
             ("Sahna tavsifi olinmadi.", 5.0),
         )
         notes.append({
+            "id": scene["index"],
             "start": scene["start"],
             "end": scene["end"],
             "description": description,

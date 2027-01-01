@@ -555,7 +555,12 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             raise RuntimeError(f"Noma'lum sharhli Reels bosqichi: {step}")
         commentary = payload.get("commentary") or []
         output = work / f"commentary-{code}.mp4"
-        await render_commentary_video(video, commentary, output, code, work)
+        await render_commentary_video(
+            video, commentary, output, code, work,
+            scenes=payload.get("scene_notes") or [],
+            crop_ratio=settings.reels_crop_ratio,
+            subtitles=settings.reels_subtitles,
+        )
         caption = texts.REELS_COMMENTARY_CAPTION.format(
             title=html.quote(title), code=code, seconds=90,
         )
@@ -587,7 +592,12 @@ async def process_job(job_id: int, sessionmaker, client, settings, bot: Bot) -> 
     if kind == "yuklash":
         await _process_download(job_id, sessionmaker, client, settings, bot)
     elif kind == "lavha":
-        await _process_reels(job_id, sessionmaker, client, settings, bot)
+        async with sessionmaker() as session:
+            job = await session.get(ReelsJob, job_id)
+            job.turi = "sharh"
+            job.payload = {"step": "draft"}
+            await session.commit()
+        await _process_commentary(job_id, sessionmaker, client, settings, bot)
     elif kind == "sharh":
         await _process_commentary(job_id, sessionmaker, client, settings, bot)
     else:

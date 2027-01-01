@@ -89,7 +89,13 @@ def repair_commentary(items: list[dict], duration: float, scenes: list[dict] | N
             start = max(0.0, end - MIN_SEG_SECONDS)
         if scene_pairs:
             start, end = snap_range_to_scenes(start, end, scene_pairs, duration)
-        parsed.append({"boshi": start, "oxiri": end, "matn": text})
+        parsed.append({
+            "boshi": start,
+            "oxiri": end,
+            "matn": text,
+            "sahnalar": item.get("sahnalar") or item.get("shots") or [],
+            "kayfiyat": str(item.get("kayfiyat") or item.get("mood") or "").strip(),
+        })
     if not parsed:
         raise ValueError("Sharh uchun yaroqli bo'laklar yo'q.")
     parsed.sort(key=lambda item: (item["boshi"], item["oxiri"]))
@@ -103,7 +109,13 @@ def repair_commentary(items: list[dict], duration: float, scenes: list[dict] | N
             end = min(duration, start + MIN_SEG_SECONDS)
         if end <= start:
             continue
-        ordered.append({"boshi": start, "oxiri": min(duration, end), "matn": item["matn"]})
+        ordered.append({
+            "boshi": start,
+            "oxiri": min(duration, end),
+            "matn": item["matn"],
+            "sahnalar": item.get("sahnalar") or [],
+            "kayfiyat": item.get("kayfiyat") or "",
+        })
     if not ordered:
         raise ValueError("Sharh uchun yaroqli bo'laklar yo'q.")
 
@@ -119,7 +131,13 @@ def repair_commentary(items: list[dict], duration: float, scenes: list[dict] | N
         for index in range(parts):
             start = item["boshi"] + index * piece
             end = item["oxiri"] if index == parts - 1 else start + piece
-            split.append({"boshi": start, "oxiri": end, "matn": texts[index]})
+            split.append({
+                "boshi": start,
+                "oxiri": end,
+                "matn": texts[index],
+                "sahnalar": item.get("sahnalar") or [],
+                "kayfiyat": item.get("kayfiyat") or "",
+            })
 
     merged: list[dict] = []
     for item in split:
@@ -162,8 +180,14 @@ def repair_commentary(items: list[dict], duration: float, scenes: list[dict] | N
         mid = longest["boshi"] + length / 2.0
         left_text, right_text = _split_text(longest["matn"], 2)
         merged[longest_i:longest_i + 1] = [
-            {"boshi": longest["boshi"], "oxiri": mid, "matn": left_text},
-            {"boshi": mid, "oxiri": longest["oxiri"], "matn": right_text},
+            {
+                "boshi": longest["boshi"], "oxiri": mid, "matn": left_text,
+                "sahnalar": longest.get("sahnalar") or [], "kayfiyat": longest.get("kayfiyat") or "",
+            },
+            {
+                "boshi": mid, "oxiri": longest["oxiri"], "matn": right_text,
+                "sahnalar": longest.get("sahnalar") or [], "kayfiyat": longest.get("kayfiyat") or "",
+            },
         ]
 
     repaired = []
@@ -176,7 +200,13 @@ def repair_commentary(items: list[dict], duration: float, scenes: list[dict] | N
         words = text.split()
         if len(words) > MAX_WORDS:
             text = " ".join(words[:MAX_WORDS])
-        repaired.append({"boshi": round(start, 3), "oxiri": round(end, 3), "matn": text})
+        repaired.append({
+            "boshi": round(start, 3),
+            "oxiri": round(end, 3),
+            "matn": text,
+            "sahnalar": item.get("sahnalar") or [],
+            "kayfiyat": item.get("kayfiyat") or "",
+        })
 
     if not repaired:
         raise ValueError("Sharh tuzatilgach ham yaroqli bo'lak qolmadi.")
@@ -194,14 +224,20 @@ def _commentary_prompt(segments: list[dict], duration: float, plot_context: str,
     transcript = json.dumps(segments, ensure_ascii=False)
     scene_blob = json.dumps(scenes or [], ensure_ascii=False)
     prompt = (
-        "Sen viral o'zbekcha 'kino sharh' Reels diktorisan. Subtitrlar va sahna tavsiflaridan "
-        "taxminan 70–100 soniyalik uzluksiz syujet sharhini yoz. Birinchi gap kuchli hook bo'lsin. "
-        "Voqeani tartib bilan, jonli va tushunarli qilib ayt. Eng qiziq sahnalarni tanla. "
-        "Oxirida cliffhanger yoki burilish oldidan to'xta; film sirini to'liq ochma. "
-        "Har bir bo'lak FAQAT berilgan sahna oralig'idagi haqiqiy start/end vaqtlardan foydalansin. "
-        "Sahna ro'yxatida yo'q vaqtni o'ylab topma. Transkriptda yoki sahna tavsifida yo'q voqeani to'qima. "
-        "8–24 ta bo'lak qaytar. Har bir kino oralig'i 2–18 soniya bo'lsin. Jami taxminan 180–250 so'z. "
-        "Faqat JSON obyekt qaytar: {\"segments\":[{\"boshi\":12.5,\"oxiri\":20.0,\"matn\":\"...\"}]}. "
+        "Sen viral o'zbekcha kino sharh Reels diktorisan. Oddiy, og'zaki, tabiiy o'zbekcha yoz; "
+        "tarjima qilingandek yoki Vikipediya xulosasidek yozma. "
+        "Birinchi gap to'g'ridan-to'g'ri voqea ichidan, xavf va stavka bilan boshlansin. "
+        "'Bu hikoya', salom, lore kirish yoki personaj tanishtirish taqiqlanadi. "
+        "Hozirgi zamonda personajlar NIMA QILAYOTGANINI ayt. Qisqa, zarbali gaplar yoz. "
+        "Keskinlikni oshir. Eng tarang joyda to'xta: cliffhanger savol yoki burilish qoldir. "
+        "Butun filmni xulosa qilma, sirni ochma. "
+        "Har bir bo'lak uchun shu gapni ko'rsatadigan 2–4 ta sahna id yoki vaqt oralig'ini ber. "
+        "Sahnalar faqat berilgan ro'yxatdan, hikoya tartibida bo'lsin. "
+        "Transkript yoki sahna tavsifida yo'q voqeani to'qima. "
+        "Jami 60–85 soniya, taxminan 150–210 so'z. 8–24 ta bo'lak. "
+        "Kayfiyat: tense, emotional yoki fun. "
+        "Faqat JSON qaytar: {\"kayfiyat\":\"tense\",\"segments\":[{\"boshi\":12.5,\"oxiri\":20.0,"
+        "\"matn\":\"...\",\"sahnalar\":[{\"id\":3,\"boshi\":12.5,\"oxiri\":15.0}]}]}. "
         f"Video davomiyligi: {duration:.2f} soniya. "
         f"Admin syujet izohi: {plot_context[:3000]}. "
         f"Sahnalar: {scene_blob[:16000]}. "
@@ -237,6 +273,10 @@ def generate_commentary(segments: list[dict], duration: float, api_key: str,
         try:
             data = json.loads(raw)
             repaired = repair_commentary(data.get("segments", []), duration, scenes)
+            mood = str(data.get("kayfiyat") or data.get("mood") or "").strip().lower()
+            if mood:
+                for item in repaired:
+                    item["kayfiyat"] = item.get("kayfiyat") or mood
             log.info("Sharh tuzatildi: %s ta bo'lak", len(repaired))
             return repaired
         except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:

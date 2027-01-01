@@ -33,10 +33,12 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     reels_auto_approve: bool = True
+    reels_subtitles: bool = True
+    reels_crop_ratio: str = "4:3"
 
-    @field_validator("reels_auto_approve", mode="before")
+    @field_validator("reels_auto_approve", "reels_subtitles", mode="before")
     @classmethod
-    def parse_reels_auto_approve(cls, value):
+    def parse_reels_flags(cls, value):
         if value is None or value == "":
             return True
         if isinstance(value, str):

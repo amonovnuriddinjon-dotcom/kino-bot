@@ -471,14 +471,17 @@ def test_new_movies_enqueue_commentary_by_default():
 
 
 def test_commentary_render_uses_720x1280_centered_frame():
-    from reels.render_commentary import FRAME_HEIGHT, FRAME_WIDTH, build_commentary_filter, montage_windows
+    from reels.render_commentary import FRAME_HEIGHT, FRAME_WIDTH, build_commentary_filter, parse_crop_ratio
 
-    graph = build_commentary_filter(1.25)
+    graph = build_commentary_filter((1920, 804, 0, 138), parse_crop_ratio("4:3"))
     assert FRAME_WIDTH == 720
     assert FRAME_HEIGHT == 1280
-    assert "scale=720:1280:force_original_aspect_ratio=decrease" in graph
+    assert "crop=1920:804:0:138" in graph
+    assert "min(iw,ih*1.333333)" in graph
+    assert "scale=720:666:force_original_aspect_ratio=increase" in graph
+    assert "crop=720:666" in graph
     assert "pad=720:1280:(ow-iw)/2:(oh-ih)/2:black" in graph
-    assert montage_windows(10, 22) == [(10.0, 14.0), (14.0, 18.0), (18.0, 22)]
+    assert parse_crop_ratio("4:3") == pytest.approx(4 / 3)
 
 
 def test_scene_sampling_caps_and_keeps_ends():
@@ -988,7 +991,60 @@ def test_auto_preparing_status_is_one_line_without_transcript():
     from bot.texts import REELS_AUTO_PREPARING
 
     message = REELS_AUTO_PREPARING.format(title="Sinov kino")
-    assert message == "🎬 <b>Sinov kino</b> — lavhalar tayyorlanmoqda"
+    assert message == "🎬 <b>Sinov kino</b> — sharhli Reels tayyorlanmoqda"
     assert "\n" not in message
     assert "Tarjima" not in message
+
+
+def test_pick_shots_matches_sentence_and_avoids_reuse():
+    from reels.shots import HARD_MAX_SHOT, pick_shots_for_segment
+
+    scenes = [
+        {"id": 1, "start": 10.0, "end": 16.0, "description": "qahramon yuguradi va eshikni ochadi", "excitement": 8},
+        {"id": 2, "start": 20.0, "end": 26.0, "description": "mashina portlaydi va olov chiqadi", "excitement": 9},
+        {"id": 3, "start": 30.0, "end": 36.0, "description": "qahramon yugurib qochadi", "excitement": 7},
+        {"id": 4, "start": 40.0, "end": 46.0, "description": "sokin xona va deraza", "excitement": 2},
+    ]
+    used: set[int] = set()
+    first = pick_shots_for_segment(
+        {"matn": "Qahramon yuguradi va eshikni ochadi.", "sahnalar": [{"id": 1}, {"id": 3}]},
+        scenes, used, 5.0,
+    )
+    second = pick_shots_for_segment(
+        {"matn": "Mashina portlaydi, olov chiqadi.", "sahnalar": [{"id": 2}]},
+        scenes, used, 4.0,
+    )
+
+    assert 2 <= len(first) <= 4
+    assert all(shot["oxiri"] - shot["boshi"] <= HARD_MAX_SHOT for shot in first + second)
+    assert {shot["id"] for shot in first}.isdisjoint({shot["id"] for shot in second})
+    assert first[0]["boshi"] <= first[-1]["boshi"]
+    assert 1 in used and 2 in used
+
+
+def test_subtitle_chunks_follow_word_boundaries():
+    from reels.subtitles import chunk_words, words_from_boundaries
+
+    boundaries = [
+        {"text": "Qahramon", "start": 0.0, "end": 0.4},
+        {"text": "eshikni", "start": 0.4, "end": 0.8},
+        {"text": "ochadi", "start": 0.8, "end": 1.2},
+        {"text": "va", "start": 1.2, "end": 1.4},
+        {"text": "ichkariga", "start": 1.4, "end": 1.9},
+        {"text": "kiradi", "start": 1.9, "end": 2.3},
+        {"text": "Birdan", "start": 2.4, "end": 2.8},
+        {"text": "chiroq", "start": 2.8, "end": 3.2},
+        {"text": "o‘chadi", "start": 3.2, "end": 3.7},
+    ]
+    words = words_from_boundaries(boundaries, "fallback", 4.0)
+    chunks = chunk_words(words)
+
+    assert chunks[0]["text"].startswith("Qahramon")
+    assert 3 <= len(chunks[0]["text"].split()) <= 6
+    assert chunks[0]["start"] == 0.0
+    assert chunks[0]["end"] == pytest.approx(2.3)
+    assert chunks[-1]["text"].endswith("o‘chadi")
+    assert chunks[-1]["end"] == pytest.approx(3.7)
+    for left, right in zip(chunks, chunks[1:]):
+        assert left["end"] <= right["start"] + 0.001
 

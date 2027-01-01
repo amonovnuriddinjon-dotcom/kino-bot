@@ -69,7 +69,7 @@ REELS_QUEUE_TITLE = "🎬 <b>Reels navbati — oxirgi 10 ta</b>"
 REELS_TRANSLATION_PREVIEW_TITLE = "📝 <b>5 daqiqalik o'zbekcha subtitr namunasi</b>"
 REELS_TRANSLATION_PREVIEW_HINT = "Tarjima sifatini tekshiring:"
 REELS_JOB_DOWNLOADED = "✅ <b>{title}</b> (kod: {code}) yuklandi. Endi Reels tayyorlanadi."
-REELS_AUTO_PREPARING = "🎬 <b>{title}</b> — lavhalar tayyorlanmoqda"
+REELS_AUTO_PREPARING = "🎬 <b>{title}</b> — sharhli Reels tayyorlanmoqda"
 REELS_CLIP_CAPTION = "🎬 <b>{title}</b> — {index}-lavha\n🔢 Kino kodi: <code>{code}</code>\n⏱ {seconds} soniya"
 REELS_JOB_COMPLETED = "✅ <b>{title}</b> uchun 2 ta Reels tayyor. Kino kodi: {code}"
 REELS_JOB_FAILED = "❌ Reels vazifasi {job_id} 3 marta urinishdan so'ng bajarilmadi.\n{error}"
@@ -91,7 +91,7 @@ REELS_STATUS = {
     "completed": "✅ Tayyor",
     "failed": "❌ Xato",
 }
-REELS_KINDS = {"yuklash": "Havoladan yuklash", "lavha": "2 ta Reels", "sharh": "Sharhli video"}
+REELS_KINDS = {"yuklash": "Havoladan yuklash", "lavha": "Eski lavha", "sharh": "Sharhli video"}
 
 REELS_POST_FAILED = "⚠️ Kino yuklandi, lekin kanalga post chiqarishda xato yuz berdi. Reels tayyorlash davom etadi."
 
