@@ -53,3 +53,10 @@ def test_reels_auto_approve_can_be_disabled():
     assert make_settings(reels_auto_approve="false").reels_auto_approve is False
     assert make_settings(reels_auto_approve="0").reels_auto_approve is False
     assert make_settings(reels_auto_approve="true").reels_auto_approve is True
+
+
+def test_reels_subtitle_and_crop_defaults():
+    settings = make_settings()
+    assert settings.reels_subtitles is True
+    assert settings.reels_crop_ratio == "4:3"
+    assert make_settings(reels_subtitles="false").reels_subtitles is False

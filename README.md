@@ -60,8 +60,7 @@ Worker alohida VPS'da ishlaydi; Telegram bot Railway'da qoladi. Ikkalasi bitta P
 1. Admin `/addmovie` orqali video fayl yoki huquqi bor video havolasini yuboradi.
 2. Video ombor kanalida saqlanadi yoki Worker `yt-dlp` orqali havoladan yuklaydi (playlist emas, 2 GB gacha).
 3. Worker Telethon orqali ombor kanalidan videoni yuklab oladi, FFmpeg bilan audioni 16 kHz mono FLAC qiladi.
-4. Yangi kino qo'shilganda standart vazifa sharhli Reels (`sharh`) bo'ladi. Oddiy 2 ta lavha kerak bo'lsa, admin `/addlavha KINO_KODI` yuboradi.
-5. Lavha oqimi so'ralganda: avval 5 daqiqalik namuna olinadi, `REELS_AUTO_APPROVE=true` bo'lsa tasdiqsiz davom etadi, so'ng 2 ta 30–60 soniyalik lavha tanlanadi va kinoning o'z nisbatida render qilinadi.
+4. Yangi kino qo'shilganda faqat bitta sharhli Reels (`sharh`) navbatga tushadi. Oddiy 2 ta lavha oqimi olib tashlangan.
 
 Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang. DRM yoki boshqa himoyani aylanib o'tish amalga oshirilmaydi.
 
@@ -70,7 +69,7 @@ Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang
 - Ubuntu 22.04/24.04 yoki Docker.
 - Kamida 4 GB RAM, 10 GB bo'sh disk; tavsiya etilgan disk: 40 GB NVMe.
 - FFmpeg, Python 3.12 va loyiha `requirements.txt`.
-- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GEMINI_API_KEY` (yoki zaxira sifatida `GROQ_API_KEY`), `DEEPSEEK_API_KEY`. Ixtiyoriy: `REELS_AUTO_APPROVE` (standart `true`).
+- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GEMINI_API_KEY` (yoki zaxira sifatida `GROQ_API_KEY`), `DEEPSEEK_API_KEY`. Ixtiyoriy: `REELS_AUTO_APPROVE` (standart `true`), `REELS_SUBTITLES` (standart `true`), `REELS_CROP_RATIO` (standart `4:3`).
 - VPS Railway'dan tashqarida bo'lsa, `DATABASE_URL` uchun Railway PostgreSQL'ning tashqi/public ulanish manzilidan foydalaning. Ichki Railway host tashqi VPS'dan ochilmasligi mumkin.
 
 ### Ishga tushirish
@@ -88,15 +87,17 @@ Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions`
 
 ## 9-bosqich: sharhli Reels
 
-Yangi kino qo'shilganda sharhli Reels avtomatik navbatga tushadi. Qo'lda: `/addcommentary KINO_KODI`. Oddiy lavhalar uchun `/addlavha KINO_KODI`.
+Yangi kino qo'shilganda bitta sharhli Reels avtomatik navbatga tushadi. Qo'lda: `/addcommentary KINO_KODI`.
 
 1. Worker mavjud o'zbekcha transkriptni ishlatadi; topilmasa to'liq transkripsiya va tarjima qiladi.
 2. PySceneDetect sahnalarni ajratadi, har sahndan kichik kadr olinadi va Gemini sahna tavsifini yozadi. Gemini ishlamasa, faqat subtitr ishlatiladi.
-3. DeepSeek subtitr + sahna vaqtlariga tayanib taxminan 70–100 soniyalik o'zbekcha sharh yozadi. Vaqtlar sahna oralig'idan olinadi.
+3. DeepSeek subtitr + sahna vaqtlariga tayanib 60–85 soniyalik og'zaki o'zbekcha sharh yozadi. Har gap uchun mos sahna kadrlari tanlanadi.
 4. `REELS_AUTO_APPROVE=true` bo'lsa ssenariy tasdiqsiz renderga o'tadi. `false` bo'lsa admin tasdiqlashi, tahrirlashi yoki qayta yozdirishi mumkin.
-5. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga aylantiriladi.
-6. FFmpeg kinoni 720×1280 qora fon markaziga joylaydi; asl ovoz o'chiriladi, faqat diktor eshitiladi. Kesimlar sharhga mos keladi.
-7. Sharh ovozi 45–120 soniya oralig'ida bo'lishi kutiladi; uzun bo'lsa tezroq ovoz yoki o'rta bo'laklar qisqartiriladi. Video 50 MB dan kichik bo'lishi tekshiriladi; tayyor video adminlarga yuboriladi.
+5. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga `+8%` tezlik va `+2Hz` pitch bilan aylantiriladi.
+6. Qora hoshiya kesiladi, kadr ~4:3 qilib yonlari olinadi va 720 kenglikka to'ldiriladi; yuqori/pastida qora joy qoladi. Har gap uchun 1.2–3 soniyalik 2–4 kadr montaj qilinadi.
+7. Diktor ovozi ustida, kino ovozi ~8% va ducking bilan, kayfiyatga mos yengil fon ~10% qo'shiladi. Yakuniy mix -14 LUFS ga normalizatsiya qilinadi.
+8. `REELS_SUBTITLES=true` bo'lsa pastki qora joyda 3–6 so'zlik yirik o'zbekcha subtitr chiqadi. Kino kodi yozuvi qo'yilmaydi.
+9. Sharh ovozi 45–120 soniya oralig'ida bo'lishi kutiladi; uzun bo'lsa tezroq ovoz yoki o'rta bo'laklar qisqartiriladi. Video 50 MB dan kichik bo'lishi tekshiriladi.
 
 Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
 

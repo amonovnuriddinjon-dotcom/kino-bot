@@ -1,24 +1,37 @@
-"""Sharhni 720x1280 qora fonda, markazda kino va faqat diktor ovozi bilan montaj."""
+"""Sharhni 720x1280 kadrda, 4:3 to'ldirish, tez montaj va diktor ovozi bilan yig'ish."""
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import shutil
 import subprocess
 from pathlib import Path
 
-from reels.render import run_ffmpeg
-from reels.tts import synthesize_commentary
+from reels.render import detect_letterbox_crop, run_ffmpeg
+from reels.shots import HARD_MAX_SHOT, pick_shots_for_segment
+from reels.subtitles import (
+    build_subtitle_filter,
+    chunk_words,
+    shift_chunks,
+    words_from_boundaries,
+)
+from reels.tts import DEFAULT_PITCH, DEFAULT_RATE, synthesize_commentary
 
 log = logging.getLogger("reels.render_commentary")
 
 FRAME_WIDTH = 720
 FRAME_HEIGHT = 1280
+TARGET_FILL_RATIO = 0.52
 MIN_TOTAL_SECONDS = 45.0
 MAX_TOTAL_SECONDS = 120.0
-TTS_SPEEDUP_RATES = ("+10%", "+20%")
+TTS_SPEEDUP_RATES = ("+14%", "+20%")
 TTS_CACHE_DIR = "tts-cache"
+SEGMENT_GAP = 0.20
+CLIFFHANGER_GAP = 0.45
+MOVIE_AUDIO_VOLUME = 0.08
+MUSIC_VOLUME = 0.10
 
 
 def _duration(path: Path) -> float:
@@ -34,13 +47,42 @@ def _run(command: list[str]) -> None:
     run_ffmpeg(command)
 
 
-def build_commentary_filter(pts_factor: float) -> str:
-    return (
-        f"[0:v]setpts={pts_factor:.6f}*PTS,"
-        f"scale={FRAME_WIDTH}:{FRAME_HEIGHT}:force_original_aspect_ratio=decrease,"
-        f"pad={FRAME_WIDTH}:{FRAME_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black,"
-        "setsar=1,format=yuv420p[v]"
+def parse_crop_ratio(value: str | None) -> float:
+    text = (value or "4:3").strip()
+    if ":" in text:
+        left, right = text.split(":", 1)
+        width, height = float(left), float(right)
+        if width > 0 and height > 0:
+            return width / height
+    try:
+        ratio = float(text)
+        if ratio > 0:
+            return ratio
+    except ValueError:
+        pass
+    return 4.0 / 3.0
+
+
+def build_commentary_filter(
+    letterbox: tuple[int, int, int, int] | None = None,
+    crop_ratio: float = 4.0 / 3.0,
+) -> str:
+    filters = []
+    if letterbox is not None:
+        width, height, left, top = letterbox
+        filters.append(f"crop={width}:{height}:{left}:{top}")
+    filters.append(
+        f"crop=w='min(iw,ih*{crop_ratio:.6f})':h=ih:x='(iw-ow)/2':y=0"
     )
+    target_h = int(round(FRAME_HEIGHT * TARGET_FILL_RATIO))
+    if target_h % 2:
+        target_h += 1
+    filters.append(f"scale={FRAME_WIDTH}:{target_h}:force_original_aspect_ratio=increase")
+    filters.append(f"crop={FRAME_WIDTH}:{target_h}")
+    filters.append(f"pad={FRAME_WIDTH}:{FRAME_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black")
+    filters.append("setsar=1")
+    filters.append("format=yuv420p")
+    return ",".join(filters)
 
 
 def montage_windows(start: float, end: float, max_cuts: int = 3) -> list[tuple[float, float]]:
@@ -75,7 +117,6 @@ def segment_interest(item: dict) -> float:
 
 def choose_kept_indices(items: list[dict], durations: list[float],
                         max_total: float = MAX_TOTAL_SECONDS) -> list[int]:
-    """Uzun sharhdan birinchi va oxirgi bo'lakni saqlab, past qiziqishli o'rtalarni tashlaydi."""
     if len(items) != len(durations):
         raise ValueError("Sharh bo'laklari va ovoz uzunliklari mos emas.")
     kept = list(range(len(items)))
@@ -88,49 +129,72 @@ def choose_kept_indices(items: list[dict], durations: list[float],
     return kept
 
 
-def tts_cache_path(work: Path, text: str, rate: str) -> Path:
-    digest = hashlib.sha256(f"{rate}\n{text}".encode("utf-8")).hexdigest()[:20]
+def tts_cache_path(work: Path, text: str, rate: str, pitch: str = DEFAULT_PITCH) -> Path:
+    digest = hashlib.sha256(f"{rate}\n{pitch}\n{text}".encode("utf-8")).hexdigest()[:20]
     cache_dir = work / TTS_CACHE_DIR
     cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir / f"{digest}.mp3"
 
 
-async def synthesize_cached(text: str, work: Path, output: Path, rate: str = "+0%") -> Path:
-    cached = tts_cache_path(work, text, rate)
+def _boundaries_path(audio: Path) -> Path:
+    return audio.with_suffix(".json")
+
+
+async def synthesize_cached(
+    text: str, work: Path, output: Path, rate: str = DEFAULT_RATE, pitch: str = DEFAULT_PITCH,
+) -> tuple[Path, list[dict]]:
+    cached = tts_cache_path(work, text, rate, pitch)
+    cached_bounds = _boundaries_path(cached)
     if cached.exists() and cached.stat().st_size >= 1024:
         if cached.resolve() != output.resolve():
             shutil.copy2(cached, output)
-        return output
-    await synthesize_commentary(text, cached, rate=rate)
+        bounds = []
+        if cached_bounds.exists():
+            try:
+                bounds = json.loads(cached_bounds.read_text(encoding="utf-8"))
+            except ValueError:
+                bounds = []
+        return output, bounds if isinstance(bounds, list) else []
+    await synthesize_commentary(text, cached, rate=rate, pitch=pitch, boundaries_path=cached_bounds)
     if cached.resolve() != output.resolve():
         shutil.copy2(cached, output)
-    return output
+    bounds = []
+    if cached_bounds.exists():
+        try:
+            bounds = json.loads(cached_bounds.read_text(encoding="utf-8"))
+        except ValueError:
+            bounds = []
+    return output, bounds if isinstance(bounds, list) else []
 
 
-async def _synthesize_all(items: list[dict], work: Path, movie_code: int, rate: str) -> tuple[list[Path], list[float]]:
+async def _synthesize_all(
+    items: list[dict], work: Path, movie_code: int, rate: str,
+) -> tuple[list[Path], list[float], list[list[dict]]]:
     voices = []
     durations = []
+    all_bounds = []
     total = len(items)
     for index, item in enumerate(items, 1):
         text = narration_text(item, index, total, movie_code)
         voice = work / f"voice-{index:02}-{rate.replace('%', '').replace('+', 'p')}.mp3"
-        await synthesize_cached(text, work, voice, rate=rate)
+        _path, bounds = await synthesize_cached(text, work, voice, rate=rate)
         duration = await asyncio.to_thread(_duration, voice)
         if duration <= 0:
             raise RuntimeError("Sharhlovchi audiosining davomiyligi aniqlanmadi.")
         voices.append(voice)
         durations.append(duration)
-    return voices, durations
+        all_bounds.append(bounds)
+    return voices, durations, all_bounds
 
 
-async def fit_commentary_audio(items: list[dict], work: Path, movie_code: int) -> tuple[list[dict], list[Path], list[float], str]:
-    voices, durations = await _synthesize_all(items, work, movie_code, "+0%")
-    rate = "+0%"
+async def fit_commentary_audio(items: list[dict], work: Path, movie_code: int):
+    voices, durations, bounds = await _synthesize_all(items, work, movie_code, DEFAULT_RATE)
+    rate = DEFAULT_RATE
     total = sum(durations)
     if total > MAX_TOTAL_SECONDS:
         for faster in TTS_SPEEDUP_RATES:
             log.info("Sharh ovozi %.1f s; TTS tezligi %s bilan qayta yoziladi.", total, faster)
-            voices, durations = await _synthesize_all(items, work, movie_code, faster)
+            voices, durations, bounds = await _synthesize_all(items, work, movie_code, faster)
             rate = faster
             total = sum(durations)
             if total <= MAX_TOTAL_SECONDS:
@@ -138,13 +202,10 @@ async def fit_commentary_audio(items: list[dict], work: Path, movie_code: int) -
     kept_items = items
     if total > MAX_TOTAL_SECONDS:
         kept = choose_kept_indices(items, durations)
-        log.info(
-            "Sharh hali %.1f s; o'rta bo'laklar qisqartiriladi: %s -> %s",
-            total, len(items), len(kept),
-        )
         kept_items = [items[i] for i in kept]
         voices = [voices[i] for i in kept]
         durations = [durations[i] for i in kept]
+        bounds = [bounds[i] for i in kept]
         total = sum(durations)
     if total < MIN_TOTAL_SECONDS:
         log.warning("Sharh ovozi %.1f s; 45 soniyadan qisqa, baribir render qilinadi.", total)
@@ -152,64 +213,177 @@ async def fit_commentary_audio(items: list[dict], work: Path, movie_code: int) -
         log.warning("Sharh ovozi %.1f s; 120 soniyadan uzun, baribir render qilinadi.", total)
     else:
         log.info("Sharh ovozi %.1f s, tezlik %s.", total, rate)
-    return kept_items, voices, durations, rate
+    return kept_items, voices, durations, bounds, rate
 
 
-async def render_commentary_video(video: Path, items: list[dict], output: Path,
-                                  movie_code: int, work: Path) -> Path:
+def mood_from_items(items: list[dict]) -> str:
+    for item in items:
+        mood = str(item.get("kayfiyat") or "").strip().lower()
+        if mood in {"tense", "emotional", "fun"}:
+            return mood
+    return "tense"
+
+
+def generate_music_bed(mood: str, duration: float, output: Path) -> Path:
+    duration = max(1.0, duration)
+    if mood == "fun":
+        expr = "0.04*sin(2*PI*196*t)+0.03*sin(2*PI*247*t)"
+    elif mood == "emotional":
+        expr = "0.045*sin(2*PI*130*t)+0.025*sin(2*PI*164*t)"
+    else:
+        expr = "0.05*sin(2*PI*82*t)+0.02*sin(2*PI*123*t)"
+    _run([
+        "ffmpeg", "-y", "-f", "lavfi",
+        "-i", f"aevalsrc={expr}:s=44100:d={duration:.3f}",
+        "-c:a", "aac", "-b:a", "96k", str(output),
+    ])
+    return output
+
+
+def _concat_audio(files: list[Path], output: Path, work: Path) -> None:
+    wavs = []
+    for index, path in enumerate(files):
+        wav = work / f"{output.stem}-{index:02}.wav"
+        _run(["ffmpeg", "-y", "-i", str(path), "-ac", "2", "-ar", "44100", str(wav)])
+        wavs.append(wav)
+    listing = work / f"{output.stem}-audio.txt"
+    listing.write_text("".join(f"file '{path.resolve().as_posix()}'\n" for path in wavs), encoding="utf-8")
+    _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c:a", "aac", "-b:a", "128k", str(output)])
+
+
+def _silence(path: Path, seconds: float) -> Path:
+    _run([
+        "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+        "-t", f"{seconds:.3f}", "-c:a", "aac", str(path),
+    ])
+    return path
+
+
+async def render_commentary_video(
+    video: Path,
+    items: list[dict],
+    output: Path,
+    movie_code: int,
+    work: Path,
+    scenes: list[dict] | None = None,
+    crop_ratio: str = "4:3",
+    subtitles: bool = True,
+) -> Path:
     if not items:
         raise ValueError("Sharh lavhalari soni noto'g'ri.")
-    items, voices, durations, _rate = await fit_commentary_audio(items, work, movie_code)
-    parts = []
-    for index, (item, voice, voice_duration) in enumerate(zip(items, voices, durations), 1):
-        source_start = float(item["boshi"])
-        source_end = float(item["oxiri"])
-        source_duration = source_end - source_start
-        if source_start < 0 or source_duration <= 0:
-            raise ValueError("Sharh uchun kino lavhasi vaqti noto'g'ri.")
-        windows = montage_windows(source_start, source_end)
-        window_voice = voice_duration / max(1, len(windows))
-        cut_files = []
-        for cut_index, (cut_start, cut_end) in enumerate(windows, 1):
-            cut_duration = max(0.2, cut_end - cut_start)
-            pts_factor = window_voice / cut_duration
-            cut_path = work / f"commentary-{index:02}-{cut_index:02}.mp4"
+    items, voices, durations, bounds, _rate = await fit_commentary_audio(items, work, movie_code)
+    letterbox = detect_letterbox_crop(video, 0.0, min(8.0, max(durations) if durations else 4.0))
+    picture = build_commentary_filter(letterbox, parse_crop_ratio(crop_ratio))
+    used_scenes: set[int] = set()
+    video_parts: list[Path] = []
+    movie_audio_parts: list[Path] = []
+    narration_parts: list[Path] = []
+    subtitle_chunks: list[dict] = []
+    timeline = 0.0
+    total = len(items)
+
+    for index, (item, voice, voice_duration, word_bounds) in enumerate(
+        zip(items, voices, durations, bounds), 1
+    ):
+        gap = CLIFFHANGER_GAP if index == total else SEGMENT_GAP
+        shots = pick_shots_for_segment(item, scenes or [], used_scenes, voice_duration)
+        if not shots:
+            shots = [{"id": -1, "boshi": float(item["boshi"]), "oxiri": float(item["oxiri"])}]
+        shot_voice = voice_duration / len(shots)
+        for shot_index, shot in enumerate(shots, 1):
+            start = float(shot["boshi"])
+            hold = min(HARD_MAX_SHOT, max(0.4, shot_voice))
+            cut = work / f"shot-{index:02}-{shot_index:02}.mp4"
             await asyncio.to_thread(_run, [
-                "ffmpeg", "-y", "-ss", str(cut_start), "-t", str(cut_duration),
-                "-i", str(video), "-filter_complex", build_commentary_filter(pts_factor),
-                "-map", "[v]", "-an", "-t", f"{window_voice:.3f}",
+                "ffmpeg", "-y", "-stream_loop", "-1", "-ss", f"{start:.3f}", "-t", f"{hold:.3f}",
+                "-i", str(video), "-vf", picture, "-an", "-t", f"{hold:.3f}",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-                "-movflags", "+faststart", str(cut_path),
+                "-movflags", "+faststart", str(cut),
             ])
-            cut_files.append(cut_path)
-        silent = cut_files[0]
-        if len(cut_files) > 1:
-            silent = work / f"commentary-{index:02}-silent.mp4"
-            concat_cuts = work / f"commentary-{index:02}-cuts.txt"
-            concat_cuts.write_text(
-                "".join(f"file '{part.resolve().as_posix()}'\n" for part in cut_files),
-                encoding="utf-8",
-            )
+            video_parts.append(cut)
+            audio_cut = work / f"shot-{index:02}-{shot_index:02}.m4a"
             await asyncio.to_thread(_run, [
-                "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_cuts),
-                "-c", "copy", str(silent),
+                "ffmpeg", "-y", "-stream_loop", "-1", "-ss", f"{start:.3f}", "-t", f"{hold:.3f}",
+                "-i", str(video), "-vn", "-t", f"{hold:.3f}", "-c:a", "aac", "-b:a", "96k",
+                str(audio_cut),
             ])
-        part = work / f"commentary-{index:02}.mp4"
-        await asyncio.to_thread(_run, [
-            "ffmpeg", "-y", "-i", str(silent), "-i", str(voice),
-            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
-            "-c:a", "aac", "-b:a", "128k", "-shortest",
-            "-movflags", "+faststart", str(part),
-        ])
-        parts.append(part)
-    concat_file = work / "commentary-concat.txt"
-    concat_file.write_text(
-        "".join(f"file '{part.resolve().as_posix()}'\n" for part in parts), encoding="utf-8"
-    )
+            movie_audio_parts.append(audio_cut)
+        narration_parts.append(voice)
+        text = narration_text(item, index, total, movie_code)
+        words = words_from_boundaries(word_bounds, text, voice_duration)
+        subtitle_chunks.extend(shift_chunks(chunk_words(words), timeline))
+        timeline += voice_duration
+        if gap > 0:
+            silence = work / f"gap-{index:02}.m4a"
+            _silence(silence, gap)
+            narration_parts.append(silence)
+            gap_video = work / f"gap-{index:02}.mp4"
+            await asyncio.to_thread(_run, [
+                "ffmpeg", "-y", "-f", "lavfi",
+                "-i", f"color=c=black:s={FRAME_WIDTH}x{FRAME_HEIGHT}:d={gap:.3f}:r=25",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p",
+                str(gap_video),
+            ])
+            video_parts.append(gap_video)
+            gap_audio = work / f"gap-movie-{index:02}.m4a"
+            _silence(gap_audio, gap)
+            movie_audio_parts.append(gap_audio)
+            timeline += gap
+
+    silent_video = work / "commentary-video.mp4"
+    concat_video = work / "commentary-video.txt"
+    concat_video.write_text("".join(f"file '{part.resolve().as_posix()}'\n" for part in video_parts), encoding="utf-8")
     await asyncio.to_thread(_run, [
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
-        "-c", "copy", "-movflags", "+faststart", str(output),
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_video),
+        "-c", "copy", str(silent_video),
     ])
+
+    narration = work / "narration.m4a"
+    _concat_audio(narration_parts, narration, work)
+    movie_bed = work / "movie-bed.m4a"
+    try:
+        _concat_audio(movie_audio_parts, movie_bed, work)
+    except Exception:
+        log.warning("Kino ovozi yig'ilmadi; faqat diktor ishlatiladi.")
+        movie_bed = None
+
+    music = work / "music-bed.m4a"
+    generate_music_bed(mood_from_items(items), timeline + 0.5, music)
+
+    mixed = work / "commentary-mix.mp4"
+    inputs = ["-i", str(silent_video), "-i", str(narration)]
+    filter_parts = []
+    if movie_bed is not None:
+        inputs.extend(["-i", str(movie_bed)])
+        filter_parts.append(f"[2:a]volume={MOVIE_AUDIO_VOLUME}[movie]")
+        filter_parts.append("[movie][1:a]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=250[ducked]")
+        voice_label = "[1:a]"
+        bed_label = "[ducked]"
+    else:
+        voice_label = "[1:a]"
+        bed_label = None
+    inputs.extend(["-i", str(music)])
+    music_index = 3 if movie_bed is not None else 2
+    filter_parts.append(f"[{music_index}:a]volume={MUSIC_VOLUME}[music]")
+    if bed_label:
+        filter_parts.append(f"{voice_label}{bed_label}[music]amix=inputs=3:duration=first:dropout_transition=0,loudnorm=I=-14:LRA=11:TP=-1.5[a]")
+    else:
+        filter_parts.append(f"{voice_label}[music]amix=inputs=2:duration=first:dropout_transition=0,loudnorm=I=-14:LRA=11:TP=-1.5[a]")
+
+    if subtitles and subtitle_chunks:
+        filter_parts.append(f"[0:v]{build_subtitle_filter(subtitle_chunks)}[v]")
+        video_map = "[v]"
+    else:
+        video_map = "0:v:0"
+    await asyncio.to_thread(_run, [
+        "ffmpeg", "-y", *inputs,
+        "-filter_complex", ";".join(filter_parts),
+        "-map", video_map, "-map", "[a]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+        "-c:a", "aac", "-b:a", "128k", "-shortest",
+        "-movflags", "+faststart", str(mixed),
+    ])
+    mixed.replace(output)
     if output.stat().st_size > 49 * 1024 * 1024:
         smaller = output.with_name(output.stem + "-small.mp4")
         await asyncio.to_thread(_run, [
