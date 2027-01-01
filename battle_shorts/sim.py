@@ -15,8 +15,8 @@ from battle_shorts.physics import (
 )
 
 ARENA_CX = WIDTH / 2
-ARENA_CY = 650
-ARENA_R = 480
+ARENA_CY = 830
+ARENA_R = 470
 AVATAR_R = 32
 INTRO_SECONDS = 2.0
 PLANNED_SECONDS = 30.0
@@ -166,7 +166,7 @@ def _spawn_fighters(entries: list[dict], rng, count: int, mode: str) -> list[Fig
         if mode == "rays":
             color = INTRO_COLORS[index % len(INTRO_COLORS)]
             radius = AVATAR_R
-            dist = ARENA_R - radius - 18
+            dist = ARENA_R * 0.60
             speed = 310 + float(rng.uniform(-20, 30))
         else:
             color = _visible_color(entry["color"], used)
@@ -242,7 +242,8 @@ def _update_fx(state: BattleState, dt: float) -> None:
         particle.life -= dt
         particle.x += particle.vx * dt
         particle.y += particle.vy * dt
-        if particle.life > 0:
+        inside = math.hypot(particle.x - ARENA_CX, particle.y - ARENA_CY) <= ARENA_R + 8
+        if particle.life > 0 and inside:
             kept.append(particle)
     state.particles = kept
     waves = []
@@ -306,10 +307,6 @@ def step_rays(state: BattleState, rng, dt: float) -> None:
         if not fighter.body.alive:
             continue
         fighter.rays_made += 1
-        owned = [ray for ray in state.rays if ray.owner == index]
-        if len(owned) >= 3:
-            oldest = min(owned, key=lambda ray: ray.born)
-            oldest.fade = min(oldest.fade, 0.35)
         state.rays.append(Ray(index, ix, iy, state.time))
         state.events.append((state.time, "bounce"))
         inward = math.atan2(ARENA_CY - iy, ARENA_CX - ix)
@@ -319,13 +316,13 @@ def step_rays(state: BattleState, rng, dt: float) -> None:
             state.particles.append(
                 Particle(ix, iy, math.cos(angle) * speed, math.sin(angle) * speed, 0.28, fighter.color, 5)
             )
-    # Drop fully faded older rays, keep newest three visible per owner.
+    # Newest 2 rays stay bright; older ones fade out within about 0.5 s.
     visible = []
     for index in range(len(state.fighters)):
         owned = sorted((ray for ray in state.rays if ray.owner == index), key=lambda ray: ray.born, reverse=True)
         for rank, ray in enumerate(owned):
-            if rank >= 3:
-                ray.fade -= dt * 2.2
+            if rank >= 2:
+                ray.fade -= dt / 0.5
             if ray.fade > 0.05 and state.fighters[index].body.alive:
                 visible.append(ray)
     state.rays = visible
@@ -334,7 +331,7 @@ def step_rays(state: BattleState, rng, dt: float) -> None:
     gained = [0.0] * len(state.fighters)
     for ray in state.rays:
         owner = state.fighters[ray.owner]
-        if not owner.body.alive or ray.fade < 0.2:
+        if not owner.body.alive or ray.fade < 0.85:
             continue
         b1, b2 = ray_base(ray, owner)
         tri = ((ray.ix, ray.iy), b1, b2)

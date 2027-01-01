@@ -80,7 +80,7 @@ def draw_frame(state: BattleState, avatars: list[Image.Image]) -> Image.Image:
     if state.mode == "duel" and state.phase != "outro":
         _draw_duel_hud(draw, state)
 
-    dim = 0.30 if state.phase == "outro" else 1.0
+    dim = 0.25 if state.phase == "outro" else 1.0
     if state.mode == "rays":
         canvas = _draw_rays(canvas, state, shake_x, shake_y, dim)
         draw = ImageDraw.Draw(canvas, "RGBA")
@@ -104,12 +104,13 @@ def draw_frame(state: BattleState, avatars: list[Image.Image]) -> Image.Image:
             hp = str(max(0, int(round(fighter.hp))))
             font = _font(26)
             bbox = draw.textbbox((0, 0), hp, font=font)
-            draw.text((x - (bbox[2] - bbox[0]) / 2, y + fighter.body.radius + 6), hp, fill="white", font=font)
+            hp_y = min(y + fighter.body.radius + 4, ARENA_CY + state.world.radius - 30)
+            hp_x = min(max(x, ARENA_CX - state.world.radius + 24), ARENA_CX + state.world.radius - 24)
+            draw.text((hp_x - (bbox[2] - bbox[0]) / 2, hp_y), hp, fill="white", font=font)
 
-    for wave in state.shockwaves:
-        rgb = _hex(wave.color)
-        draw.ellipse((wave.x - wave.radius, wave.y - wave.radius, wave.x + wave.radius, wave.y + wave.radius), outline=rgb + (170,), width=5)
     for particle in state.particles:
+        if math.hypot(particle.x - ARENA_CX, particle.y - ARENA_CY) > ARENA_R:
+            continue
         r = max(2, int(particle.size * max(0.3, particle.life)))
         draw.ellipse((particle.x - r, particle.y - r, particle.x + r, particle.y + r), fill=_hex(particle.color) + (220,))
 
@@ -144,11 +145,15 @@ def _draw_intro(canvas, draw, state, avatars) -> None:
     colors = [fighter.color for fighter in state.fighters]
     box = (ARENA_CX - ARENA_R, ARENA_CY - ARENA_R, ARENA_CX + ARENA_R, ARENA_CY + ARENA_R)
     slice_angle = 360 / max(1, len(colors))
+    overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    pie = ImageDraw.Draw(overlay, "RGBA")
     for index, color in enumerate(colors):
-        draw.pieslice(box, -90 + index * slice_angle, -90 + (index + 1) * slice_angle, fill=color)
+        pie.pieslice(box, -90 + index * slice_angle, -90 + (index + 1) * slice_angle, fill=_hex(color) + (170,))
+    canvas.paste(Image.alpha_composite(canvas.convert("RGBA"), overlay).convert("RGB"))
+    draw = ImageDraw.Draw(canvas, "RGBA")
     _draw_ring(draw, state, 0, 0, 1.0)
     for index, fighter in enumerate(state.fighters):
-        _paste_avatar(canvas, avatars[index], fighter.body.x, fighter.body.y, 64, "#111111", border=3)
+        _paste_avatar(canvas, avatars[index], fighter.body.x, fighter.body.y, 64, fighter.border, border=3)
     label = str(state.countdown)
     draw.text((ARENA_CX, ARENA_CY), label, fill=(255, 214, 40), font=_font(120), anchor="mm")
     _draw_bottom_row(canvas, state, avatars, fade=1.0)
@@ -163,17 +168,24 @@ def _draw_rays(canvas: Image.Image, state: BattleState, shake_x: int, shake_y: i
             continue
         b1, b2 = ray_base(ray, owner)
         rgb = _hex(owner.color)
-        fade = ray.fade * (0.18 if dim < 1 else 1.0)
+        fade = ray.fade * dim
         apex = (ray.ix + shake_x, ray.iy + shake_y)
-        glow.polygon([apex, (b1[0] + shake_x, b1[1] + shake_y), (b2[0] + shake_x, b2[1] + shake_y)], fill=rgb + (int(28 * fade),))
+        glow.polygon(
+            [apex, (b1[0] + shake_x, b1[1] + shake_y), (b2[0] + shake_x, b2[1] + shake_y)],
+            fill=rgb + (int(20 * fade),),
+        )
         steps = 12
         for step in range(steps + 1):
             t = step / steps
             tx = b1[0] + (b2[0] - b1[0]) * t + shake_x
             ty = b1[1] + (b2[1] - b1[1]) * t + shake_y
-            glow.line([apex, (tx, ty)], fill=rgb + (int(55 * fade),), width=5)
-            glow.line([apex, (tx, ty)], fill=rgb + (int(230 * fade),), width=2)
-    return ImageChops.add(canvas.convert("RGBA"), overlay).convert("RGB")
+            glow.line([apex, (tx, ty)], fill=rgb + (int(40 * fade),), width=2)
+            glow.line([apex, (tx, ty)], fill=rgb + (int(240 * fade),), width=1)
+    base = np.asarray(canvas.convert("RGBA")).astype(np.int16)
+    glow_px = np.asarray(overlay).astype(np.int16)
+    alpha = glow_px[:, :, 3:4] / 255.0
+    base[:, :, :3] = np.clip(base[:, :, :3] + glow_px[:, :, :3] * alpha, 0, 255)
+    return Image.fromarray(base.astype(np.uint8), "RGBA").convert("RGB")
 
 
 def _draw_bottom_row(canvas, state: BattleState, avatars, fade: float) -> None:
@@ -183,7 +195,7 @@ def _draw_bottom_row(canvas, state: BattleState, avatars, fade: float) -> None:
     count = len(state.fighters)
     usable = 900
     slot = usable / count
-    y = 1250
+    y = 1390
     for index, fighter in enumerate(state.fighters):
         x = 90 + slot * index + slot / 2
         alive = fighter.body.alive
@@ -199,18 +211,17 @@ def _draw_winner(canvas: Image.Image, state: BattleState, avatars) -> None:
     x = winner.body.x + (ARENA_CX - winner.body.x) * progress
     y = winner.body.y + (ARENA_CY - winner.body.y) * progress
     diameter = int(64 + (300 - 64) * progress)
-    _draw_bottom_row(canvas, state, avatars, fade=max(0.0, 1.0 - progress * 1.4))
     glow = ImageDraw.Draw(canvas, "RGBA")
     radius = diameter / 2
     glow.ellipse((x - radius - 16, y - radius - 16, x + radius + 16, y + radius + 16), outline=(255, 214, 40, 180), width=14)
     _paste_avatar(canvas, avatars[state.winner], x, y, diameter, "#FFD628", border=8)
     draw = ImageDraw.Draw(canvas, "RGBA")
-    draw.text((ARENA_CX, 980), "WINNER!", fill=(255, 214, 40), font=_font(72), anchor="mm")
-    name_font = _fit_font(draw, winner.name.upper(), 900, 52)
-    draw.text((ARENA_CX, 1060), winner.name.upper(), fill=(255, 236, 140), font=name_font, anchor="mm")
-    draw.text((ARENA_CX, 1120), f"{winner.rays_made} RAYS REMAINING", fill="white", font=_font(28), anchor="mm")
-    draw.text((ARENA_CX, 1400), "COMMENT YOUR FAVORITE", fill=(255, 70, 120), font=_font(34), anchor="mm")
-    draw.polygon([(ARENA_CX - 14, 1440), (ARENA_CX + 14, 1440), (ARENA_CX, 1468)], fill=(255, 70, 120))
+    draw.text((ARENA_CX, 1048), "WINNER!", fill=(255, 214, 40), font=_font(68), anchor="mm")
+    name_font = _fit_font(draw, winner.name.upper(), 900, 48)
+    draw.text((ARENA_CX, 1116), winner.name.upper(), fill="white", font=name_font, anchor="mm")
+    draw.text((ARENA_CX, 1164), f"{winner.rays_made} RAYS REMAINING", fill="white", font=_font(26), anchor="mm")
+    draw.text((ARENA_CX, 1248), "COMMENT YOUR FAVORITE", fill=(255, 70, 120), font=_font(32), anchor="mm")
+    draw.polygon([(ARENA_CX - 14, 1284), (ARENA_CX + 14, 1284), (ARENA_CX, 1312)], fill=(255, 70, 120))
 
 
 def _draw_duel_hud(draw, state) -> None:
