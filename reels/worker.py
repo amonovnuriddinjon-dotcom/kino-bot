@@ -21,7 +21,7 @@ from sqlalchemy import select, text
 from bot import texts
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
-from db.models import Movie, ReelsJob, Transcript, WorkerSession
+from db.models import Movie, MovieSceneNotes, ReelsJob, ReelsLesson, ReelsQuality, Transcript, WorkerSession
 from bot.keyboards.movies import movie_post_keyboard
 from reels.download import download_authorized_video
 from reels.detect import detect_audio_activity, detect_scene_boundaries, probe_duration
@@ -31,7 +31,18 @@ from reels.select_clips import choose_clips
 from reels.transcribe import transcribe_to_uzbek
 from reels.script import generate_commentary, generate_story_from_video
 from reels.render_commentary import render_commentary_video
-from reels.vision import describe_movie_scenes, load_cached_scene_notes
+from reels.vision import describe_movie_scenes, load_cached_scene_notes, verify_placed_shots
+from reels.quality import (
+    inject_lessons,
+    load_notes_file,
+    pick_learning_examples,
+    quality_payload,
+    rate_rendered_reel,
+    regenerate_lessons_text,
+    save_notes_file,
+)
+from reels.shots import constrain_shot_plan, snap_shots_to_cuts
+from reels.story_part import story_part_seconds
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("reels.worker")
@@ -466,6 +477,133 @@ async def _process_reels(job_id: int, sessionmaker, client, settings, bot: Bot) 
         cleanup_job_work(job_id, "reels", keep_source=keep_source)
 
 
+def _feedback_keyboard(job_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="👍 Yaxshi", callback_data=f"reels:quality:good:{job_id}"),
+        InlineKeyboardButton(text="👎 Yomon", callback_data=f"reels:quality:bad:{job_id}"),
+    ]])
+
+
+async def _load_learning_text(sessionmaker, settings) -> str:
+    async with sessionmaker() as session:
+        rows = (await session.execute(
+            select(ReelsQuality).order_by(ReelsQuality.created_at.desc()).limit(30)
+        )).scalars().all()
+        lesson = await session.get(ReelsLesson, 1)
+    packed = [{
+        "score": row.score,
+        "notes": row.notes,
+        "script": row.script,
+        "owner_vote": row.owner_vote,
+        "owner_comment": row.owner_comment,
+    } for row in rows]
+    good, bad = pick_learning_examples(packed)
+    return inject_lessons("", lesson.lessons if lesson else "", good, bad)
+
+
+async def _load_movie_notes(sessionmaker, movie_id: int) -> list[dict]:
+    async with sessionmaker() as session:
+        cached = await session.get(MovieSceneNotes, movie_id)
+        if cached and cached.notes:
+            return list(cached.notes)
+    return load_notes_file(movie_id)
+
+
+async def _save_movie_notes(sessionmaker, movie_id: int, notes: list[dict]) -> None:
+    if not notes:
+        return
+    save_notes_file(movie_id, notes)
+    async with sessionmaker() as session:
+        cached = await session.get(MovieSceneNotes, movie_id)
+        if cached is None:
+            session.add(MovieSceneNotes(movie_id=movie_id, notes=notes))
+        else:
+            cached.notes = notes
+        await session.commit()
+
+
+async def _refine_commentary_shots(video, commentary, work, settings, duration) -> list[dict]:
+    part = story_part_seconds(duration, settings.reels_story_part_minutes)
+    try:
+        cuts = await asyncio.to_thread(detect_scene_boundaries, video)
+    except Exception:
+        log.exception("Sahna kesish nuqtalari topilmadi; shotlar kesilmasdan qoladi.")
+        cuts = []
+    refined = []
+    for item in commentary:
+        shots = []
+        for shot in item.get("shots") or []:
+            shots.append({
+                "boshi": float(shot.get("boshi", shot.get("start", 0.0))),
+                "oxiri": float(shot.get("oxiri", shot.get("end", 0.0))),
+                "start": float(shot.get("start", shot.get("boshi", 0.0))),
+                "end": float(shot.get("end", shot.get("oxiri", 0.0))),
+            })
+        if cuts and shots:
+            shots = snap_shots_to_cuts(shots, cuts, part)
+        refined.append({**item, "shots": shots or item.get("shots") or []})
+    refined = constrain_shot_plan(refined, part)
+    if settings.gemini_api_key:
+        refined = await asyncio.to_thread(
+            verify_placed_shots, video, refined, work, settings.gemini_api_key,
+            settings.gemini_model, part,
+        )
+        if cuts:
+            snapped = []
+            for item in refined:
+                shots = snap_shots_to_cuts(item.get("shots") or [], cuts, part)
+                snapped.append({**item, "shots": shots or item.get("shots") or []})
+            refined = snapped
+        refined = constrain_shot_plan(refined, part)
+    return refined
+
+
+async def _store_quality_and_lessons(sessionmaker, settings, job_id, movie_id, output, work, commentary, pipeline) -> dict:
+    script = " ".join(str(item.get("matn", "")) for item in commentary)
+    try:
+        reel_duration = await asyncio.to_thread(probe_duration, output)
+    except Exception:
+        reel_duration = 0.0
+    qa = await asyncio.to_thread(
+        rate_rendered_reel, output, script, work, settings.gemini_api_key,
+        settings.gemini_model, settings.gemini_fallback_models, reel_duration,
+    )
+    payload = quality_payload(job_id, movie_id, qa.get("score"), str(qa.get("notes") or ""), script, pipeline)
+    async with sessionmaker() as session:
+        session.add(ReelsQuality(
+            job_id=job_id,
+            movie_id=movie_id,
+            score=payload["score"],
+            notes=payload["notes"],
+            prompt_version=payload["prompt_version"],
+            script=payload["script"],
+            pipeline=pipeline,
+        ))
+        rows = (await session.execute(
+            select(ReelsQuality).order_by(ReelsQuality.created_at.desc()).limit(20)
+        )).scalars().all()
+        packed = [{
+            "score": row.score, "notes": row.notes, "owner_vote": row.owner_vote,
+            "owner_comment": row.owner_comment,
+        } for row in rows]
+        lesson = await session.get(ReelsLesson, 1)
+        previous = lesson.lessons if lesson else ""
+        await session.commit()
+    updated = await asyncio.to_thread(
+        regenerate_lessons_text, previous, packed, settings.gemini_api_key,
+        settings.gemini_model, settings.gemini_fallback_models,
+    )
+    if updated:
+        async with sessionmaker() as session:
+            lesson = await session.get(ReelsLesson, 1)
+            if lesson is None:
+                session.add(ReelsLesson(id=1, lessons=updated))
+            else:
+                lesson.lessons = updated
+            await session.commit()
+    return qa
+
+
 async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: Bot) -> None:
     async with sessionmaker() as session:
         job = await session.get(ReelsJob, job_id)
@@ -487,20 +625,33 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
 
         if step in {"draft", "rewrite"}:
             commentary = None
+            pipeline = "gemini-whole-movie"
             if settings.gemini_api_key:
                 try:
-                    commentary = await asyncio.to_thread(
+                    cached_notes = await _load_movie_notes(sessionmaker, code)
+                    learning = await _load_learning_text(sessionmaker, settings)
+                    commentary, scene_notes, _summary = await asyncio.to_thread(
                         generate_story_from_video,
                         video, work, duration, settings.gemini_api_key, settings.gemini_model,
                         str(payload.get("plot_context", "")),
                         settings.reels_story_part_minutes,
                         settings.deepseek_api_key, settings.deepseek_model,
                         settings.reels_deepseek_polish,
+                        settings.gemini_fallback_models,
+                        cached_notes,
+                        learning,
+                        settings.reels_min_words,
+                        settings.reels_max_words,
+                        settings.reels_chunk_minutes * 60.0,
                     )
-                    payload["scene_notes"] = payload.get("scene_notes") or []
+                    commentary = await _refine_commentary_shots(video, commentary, work, settings, duration)
+                    payload["scene_notes"] = scene_notes
+                    payload["pipeline"] = pipeline
+                    await _save_movie_notes(sessionmaker, code, scene_notes)
                 except Exception:
                     log.exception("Gemini video sharhi ishlamadi; transkript va kadrlar zaxirasiga o'tiladi.")
                     commentary = None
+                    pipeline = "transcript-keyframes"
             if commentary:
                 async with sessionmaker() as session:
                     job = await session.get(ReelsJob, job_id)
@@ -508,6 +659,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                         **payload,
                         "step": "awaiting_commentary_approval",
                         "commentary": commentary,
+                        "pipeline": payload.get("pipeline", pipeline),
                     }
                     if settings.reels_auto_approve:
                         apply_commentary_approval(job, processing=True)
@@ -523,7 +675,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                         bot, settings.admins,
                         texts.REELS_AUTO_PREPARING.format(title=html.quote(title)),
                     )
-                    payload = {**payload, "step": "render_commentary", "commentary": commentary}
+                    payload = {**payload, "step": "render_commentary", "commentary": commentary, "pipeline": payload.get("pipeline", pipeline)}
                     step = "render_commentary"
                 else:
                     await _notify_admins(
@@ -566,8 +718,10 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                 commentary = await asyncio.to_thread(
                     generate_commentary, segments, duration, settings.deepseek_api_key,
                     settings.deepseek_model, str(payload.get("plot_context", "")),
-                    scene_notes,
+                    scene_notes, settings.reels_min_words, settings.reels_max_words,
                 )
+                commentary = await _refine_commentary_shots(video, commentary, work, settings, duration)
+                payload["pipeline"] = "transcript-keyframes"
                 async with sessionmaker() as session:
                     job = await session.get(ReelsJob, job_id)
                     job.payload = {
@@ -575,6 +729,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                         "step": "awaiting_commentary_approval",
                         "commentary": commentary,
                         "scene_notes": scene_notes,
+                        "pipeline": "transcript-keyframes",
                     }
                     if settings.reels_auto_approve:
                         apply_commentary_approval(job, processing=True)
@@ -590,7 +745,7 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                         bot, settings.admins,
                         texts.REELS_AUTO_PREPARING.format(title=html.quote(title)),
                     )
-                    payload = {**payload, "step": "render_commentary", "commentary": commentary}
+                    payload = {**payload, "step": "render_commentary", "commentary": commentary, "pipeline": "transcript-keyframes"}
                     step = "render_commentary"
                 else:
                     await _notify_admins(
@@ -609,9 +764,14 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             crop_ratio=settings.reels_crop_ratio,
             subtitles=settings.reels_subtitles,
         )
+        pipeline = str(payload.get("pipeline") or "noma'lum")
+        qa = await _store_quality_and_lessons(
+            sessionmaker, settings, job_id, code, output, work, commentary, pipeline,
+        )
+        score_text = "—" if qa.get("score") is None else f"{qa['score']:.1f}"
         caption = texts.REELS_COMMENTARY_CAPTION.format(
             title=html.quote(title), code=code, seconds=90,
-        )
+        ) + f"\nYo'l: {html.quote(pipeline)}\nQA: {score_text}"
         await _deliver_clip_to_admins(
             job_id, sessionmaker, bot, settings.admins, 3, output, caption
         )
@@ -621,10 +781,13 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             job.completed_at = datetime.now(timezone.utc)
             job.worker_id = None
             job.locked_until = None
+            job.payload = {**dict(job.payload or {}), "pipeline": pipeline, "qa_score": qa.get("score")}
             await session.commit()
         await _notify_admins(
             bot, settings.admins,
-            texts.REELS_COMMENTARY_COMPLETED.format(title=html.quote(title), code=code),
+            texts.REELS_COMMENTARY_COMPLETED.format(title=html.quote(title), code=code)
+            + f"\nYo'l: {pipeline}. QA: {score_text}. Baholang:",
+            _feedback_keyboard(job_id),
         )
     except Exception:
         keep_source = True

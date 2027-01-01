@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import texts
 from config import get_settings
-from db.models import Movie, ReelsJob
+from db.models import Movie, ReelsJob, ReelsQuality
 from bot.states.reels import CommentaryEditState
 from reels.script import replace_commentary_segment
 
@@ -339,3 +339,78 @@ async def reject_commentary(callback: CallbackQuery, session: AsyncSession):
     await callback.message.edit_reply_markup(reply_markup=None)
     await callback.message.answer(f"❌ Sharhli Reels vazifasi #{job_id} bekor qilindi.")
     await callback.answer("Bekor qilindi.")
+
+
+async def _save_quality_vote(session: AsyncSession, job_id: int, vote: int, comment: str = "") -> ReelsQuality | None:
+    job = await session.get(ReelsJob, job_id)
+    if job is None:
+        return None
+    row = (await session.execute(
+        select(ReelsQuality).where(ReelsQuality.job_id == job_id).order_by(ReelsQuality.id.desc())
+    )).scalars().first()
+    if row is None:
+        row = ReelsQuality(
+            job_id=job_id,
+            movie_id=job.movie_id,
+            prompt_version="whole-movie-v1",
+            script=" ".join(str(item.get("matn", "")) for item in (job.payload or {}).get("commentary") or []),
+            pipeline=str((job.payload or {}).get("pipeline") or ""),
+        )
+        session.add(row)
+    row.owner_vote = vote
+    if comment:
+        row.owner_comment = comment[:1000]
+    await session.commit()
+    return row
+
+
+@router.callback_query(F.data.startswith("reels:quality:"))
+async def rate_commentary_quality(callback: CallbackQuery, session: AsyncSession, state: FSMContext):
+    if not _is_admin(callback.from_user.id):
+        await callback.answer(texts.ADMIN_ONLY, show_alert=True)
+        return
+    parts = (callback.data or "").split(":")
+    if len(parts) != 4 or parts[2] not in {"good", "bad"}:
+        await callback.answer(texts.REELS_INVALID_JOB_ID, show_alert=True)
+        return
+    try:
+        job_id = int(parts[3])
+    except ValueError:
+        await callback.answer(texts.REELS_INVALID_JOB_ID, show_alert=True)
+        return
+    vote = 1 if parts[2] == "good" else -1
+    row = await _save_quality_vote(session, job_id, vote)
+    if row is None:
+        await callback.answer("Vazifa topilmadi.", show_alert=True)
+        return
+    await state.set_state(CommentaryEditState.waiting_quality_comment)
+    await state.update_data(quality_job_id=job_id)
+    await callback.message.edit_reply_markup(reply_markup=None)
+    label = "Yaxshi" if vote == 1 else "Yomon"
+    await callback.message.answer(
+        f"{label} deb belgilandi. Xohlasangiz, izoh yozing yoki /skip yuboring."
+    )
+    await callback.answer("Bahoyingiz saqlandi.")
+
+
+@router.message(CommentaryEditState.waiting_quality_comment)
+async def commentary_quality_comment(message: Message, session: AsyncSession, state: FSMContext):
+    if not _is_admin(message.from_user.id):
+        await message.answer(texts.ADMIN_ONLY)
+        return
+    data = await state.get_data()
+    job_id = int(data.get("quality_job_id") or 0)
+    text = (message.text or "").strip()
+    await state.clear()
+    if not job_id or text.lower() in {"/skip", "skip", "-"}:
+        await message.answer("Izohsiz saqlandi.")
+        return
+    row = (await session.execute(
+        select(ReelsQuality).where(ReelsQuality.job_id == job_id).order_by(ReelsQuality.id.desc())
+    )).scalars().first()
+    if row is None:
+        await message.answer("Baho topilmadi.")
+        return
+    row.owner_comment = text[:1000]
+    await session.commit()
+    await message.answer("Izoh saqlandi. Keyingi sharhlar shu fikrdan o'rganadi.")

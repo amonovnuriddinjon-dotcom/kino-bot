@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, JSON, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, JSON, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from db.base import Base
 
@@ -140,6 +140,35 @@ class WorkerSession(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     session_string: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MovieSceneNotes(Base):
+    __tablename__ = "movie_scene_notes"
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.kod", ondelete="CASCADE"), primary_key=True)
+    notes: Mapped[list] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ReelsQuality(Base):
+    __tablename__ = "reels_quality"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("reels_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.kod", ondelete="CASCADE"), nullable=False, index=True)
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prompt_version: Mapped[str] = mapped_column(String(64), nullable=False, default="whole-movie-v1")
+    script: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pipeline: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    owner_vote: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    owner_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ReelsLesson(Base):
+    __tablename__ = "reels_lessons"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lessons: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
 class AdminPaymentNotification(Base):

@@ -219,3 +219,103 @@ def describe_movie_scenes(
     except Exception:
         log.exception("Gemini sahna tahlili ishlamadi; subtitrlar bilan davom etiladi.")
         return []
+
+
+def verify_placed_shots(
+    video: Path,
+    items: list[dict],
+    work: Path,
+    api_key: str,
+    model: str,
+    part_seconds: float,
+    rounds: int = 2,
+) -> list[dict]:
+    """Har shot o'rtasidagi kadr gapga mosligini tekshiradi; mos kelmasa vaqtni almashtiradi."""
+    if not api_key or not items:
+        return items
+    current = [dict(item) for item in items]
+    frames_dir = work / "shot-verify"
+    for round_index in range(max(1, rounds)):
+        checks = []
+        for item_index, item in enumerate(current):
+            for shot_index, shot in enumerate(item.get("shots") or []):
+                start = float(shot.get("start", shot.get("boshi", 0.0)))
+                end = float(shot.get("end", shot.get("oxiri", start + 4.0)))
+                mid = start + max(0.05, (end - start) / 2.0)
+                try:
+                    frame = extract_keyframe(video, mid, frames_dir / f"r{round_index}-{item_index}-{shot_index}.jpg")
+                except Exception:
+                    continue
+                checks.append({
+                    "item_index": item_index,
+                    "shot_index": shot_index,
+                    "sentence": item.get("matn", ""),
+                    "start": start,
+                    "end": end,
+                    "mid": mid,
+                    "jpeg_b64": base64.b64encode(frame.read_bytes()).decode("ascii"),
+                })
+        if not checks:
+            return current
+        replacements = 0
+        for offset in range(0, len(checks), BATCH_SIZE):
+            batch = checks[offset:offset + BATCH_SIZE]
+            parts: list[dict] = [{
+                "text": (
+                    "Har kadr uchun: bu kadr berilgan o'zbekcha gapga mosmi? "
+                    "yes/no va kerak bo'lsa better_timestamp (film ichida soniya) ber. "
+                    "Qora kadr, titr, logo, reklama mos emas. "
+                    "Faqat JSON: {\"results\":[{\"index\":0,\"match\":true,\"better_timestamp\":null}]}"
+                )
+            }]
+            for local_index, check in enumerate(batch):
+                parts.append({"text": f"index={local_index} sentence={check['sentence']} mid={check['mid']:.2f}"})
+                parts.append({"inline_data": {"mime_type": "image/jpeg", "data": check["jpeg_b64"]}})
+            body = {
+                "contents": [{"role": "user", "parts": parts}],
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+            }
+            try:
+                response = _gemini_request(body, api_key, model or DEFAULT_GEMINI_MODEL)
+                candidates = response.get("candidates") or []
+                raw_parts = (candidates[0].get("content") or {}).get("parts") or []
+                content = "".join(str(part.get("text", "")) for part in raw_parts).strip()
+                data = json.loads(content)
+            except Exception as exc:
+                log.warning("Shot tekshiruvi o'tkazib yuborildi: %s", exc)
+                continue
+            results = data.get("results") if isinstance(data, dict) else data
+            if not isinstance(results, list):
+                continue
+            for result in results:
+                if not isinstance(result, dict):
+                    continue
+                try:
+                    local_index = int(result.get("index", -1))
+                except (TypeError, ValueError):
+                    continue
+                if not 0 <= local_index < len(batch):
+                    continue
+                matched = result.get("match", result.get("yes"))
+                if matched in (True, "yes", "true", "ha"):
+                    continue
+                suggestion = result.get("better_timestamp", result.get("timestamp"))
+                try:
+                    stamp = float(suggestion)
+                except (TypeError, ValueError):
+                    continue
+                check = batch[local_index]
+                start = max(0.0, min(stamp, part_seconds - 3.0))
+                end = min(part_seconds, start + max(3.0, check["end"] - check["start"]))
+                shot = current[check["item_index"]]["shots"][check["shot_index"]]
+                shot["start"] = round(start, 3)
+                shot["end"] = round(end, 3)
+                shot["boshi"] = shot["start"]
+                shot["oxiri"] = shot["end"]
+                replacements += 1
+            if offset + BATCH_SIZE < len(checks):
+                time.sleep(BATCH_PAUSE_SECONDS)
+        log.info("Shot tekshiruvi %s-bosqich: %s ta almashtirish", round_index + 1, replacements)
+        if replacements == 0:
+            break
+    return current

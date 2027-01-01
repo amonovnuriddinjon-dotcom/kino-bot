@@ -69,7 +69,7 @@ Faqat public domain, litsenziyalangan yoki o'zingizga tegishli kontentni yuklang
 - Ubuntu 22.04/24.04 yoki Docker.
 - Kamida 4 GB RAM, 10 GB bo'sh disk; tavsiya etilgan disk: 40 GB NVMe.
 - FFmpeg, Python 3.12 va loyiha `requirements.txt`.
-- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GEMINI_API_KEY` (yoki zaxira sifatida `GROQ_API_KEY`), `DEEPSEEK_API_KEY`. Ixtiyoriy: `REELS_AUTO_APPROVE` (standart `true`), `REELS_SUBTITLES` (standart `true`), `REELS_CROP_RATIO` (standart `4:3`).
+- `API_ID`, `API_HASH`, `BOT_TOKEN`, `DATABASE_URL`, `STORAGE_CHANNEL_ID`, `ADMIN_IDS`, `GEMINI_API_KEY` (yoki zaxira sifatida `GROQ_API_KEY`), `DEEPSEEK_API_KEY`. Ixtiyoriy: `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `REELS_MIN_WORDS`, `REELS_MAX_WORDS`, `REELS_CHUNK_MINUTES`, `REELS_AUTO_APPROVE` (standart `true`), `REELS_SUBTITLES` (standart `true`), `REELS_CROP_RATIO` (standart `4:3`).
 - VPS Railway'dan tashqarida bo'lsa, `DATABASE_URL` uchun Railway PostgreSQL'ning tashqi/public ulanish manzilidan foydalaning. Ichki Railway host tashqi VPS'dan ochilmasligi mumkin.
 
 ### Ishga tushirish
@@ -89,15 +89,16 @@ Worker Telethon bot sessiyasini birinchi ulanishda yaratadi va `worker_sessions`
 
 Yangi kino qo'shilganda bitta sharhli Reels avtomatik navbatga tushadi. Qo'lda: `/addcommentary KINO_KODI`.
 
-1. Asosiy yo'l: Gemini filmning birinchi qismini (35% yoki `REELS_STORY_PART_MINUTES`, standart 40 daqiqa) ovoz bilan ko'rib, 150–210 so'zlik o'zbekcha hikoya va har gap uchun 3–7 soniyalik shot vaqtlarini yozadi. Hikoya faqat setup va birinchi konfliktni aytadi, cliffhangerda to'xtaydi.
+1. Asosiy yo'l: Gemini butun filmning past sifatli nusxasini 10–15 daqiqalik bo'laklarda ko'rib sahna izohlarini yozadi (kesh: `movie_scene_notes`). Keyin faqat birinchi qism (35% yoki `REELS_STORY_PART_MINUTES`) uchun 90–230 so'zlik o'zbekcha hikoya yozadi va cliffhangerda to'xtaydi. Shotlar 3–7 soniya, sahna kesishlariga yaqinlashtiriladi va kadr tekshiruvidan o'tadi.
 2. `REELS_DEEPSEEK_POLISH=true` bo'lsa DeepSeek faqat tilni silliqlaydi; ma'no va vaqtlar saqlanadi.
-3. Gemini yuklash yoki kvota ishlamasa, zaxira yo'l ishlatiladi: transkript + kadr izohlari, keyin sekinroq 3–7 soniyalik shotlar.
-4. `REELS_AUTO_APPROVE=true` bo'lsa ssenariy tasdiqsiz renderga o'tadi. `false` bo'lsa admin tasdiqlashi, tahrirlashi yoki qayta yozdirishi mumkin.
-5. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga `+8%` tezlik va `+2Hz` pitch bilan aylantiriladi.
-6. Qora hoshiya kesiladi, kadr ~4:3 qilib yonlari olinadi va 720 kenglikka to'ldiriladi; yuqori/pastida qora joy qoladi. Har gap uchun 3–7 soniyalik 1–2 kadr montaj qilinadi; diktor uzunroq gapirsa, shot uzaytiriladi.
-7. Diktor ovozi ustida, kino ovozi ~8% va ducking bilan, kayfiyatga mos yengil fon ~10% qo'shiladi. Yakuniy mix -14 LUFS ga normalizatsiya qilinadi.
-8. `REELS_SUBTITLES=true` bo'lsa pastki qora joyda 3–6 so'zlik yirik o'zbekcha subtitr chiqadi. Kino kodi yozuvi qo'yilmaydi.
-9. Sharh ovozi 45–120 soniya oralig'ida bo'lishi kutiladi; uzun bo'lsa tezroq ovoz yoki o'rta bo'laklar qisqartiriladi. Video 50 MB dan kichik bo'lishi tekshiriladi.
+3. Gemini butunlay ishlamasa, zaxira yo'l ishlatiladi: transkript + kadr izohlari. Admin xabarida qaysi yo'l ishlatilgani yoziladi.
+4. Yakuniy video QA bahosi va 👍/👎 tugmalari `reels_quality` jadvaliga yoziladi; keyingi sharhlar yaxshi/yomon namunalardan o'rganadi.
+5. `REELS_AUTO_APPROVE=true` bo'lsa ssenariy tasdiqsiz renderga o'tadi. `false` bo'lsa admin tasdiqlashi, tahrirlashi yoki qayta yozdirishi mumkin.
+6. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga `+8%` tezlik va `+2Hz` pitch bilan aylantiriladi.
+7. Qora hoshiya kesiladi, kadr ~4:3 qilib yonlari olinadi va 720 kenglikka to'ldiriladi; yuqori/pastida qora joy qoladi. Har gap uchun 3–7 soniyalik 1–2 kadr montaj qilinadi; diktor uzunroq gapirsa, shot uzaytiriladi.
+8. Diktor ovozi ustida, kino ovozi ~8% va ducking bilan, kayfiyatga mos yengil fon ~10% qo'shiladi. Yakuniy mix -14 LUFS ga normalizatsiya qilinadi.
+9. `REELS_SUBTITLES=true` bo'lsa pastki qora joyda 3–6 so'zlik yirik o'zbekcha subtitr chiqadi. Kino kodi yozuvi qo'yilmaydi.
+10. Sharh ovozi 45–120 soniya oralig'ida bo'lishi kutiladi; uzun bo'lsa tezroq ovoz yoki o'rta bo'laklar qisqartiriladi. Video 50 MB dan kichik bo'lishi tekshiriladi.
 
 Sharhli Reels uchun ham faqat foydalanish huquqi bor kontentdan foydalaning.
 
