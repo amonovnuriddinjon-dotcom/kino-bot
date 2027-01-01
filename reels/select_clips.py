@@ -413,6 +413,7 @@ def _selection_prompt(
     if retry_error:
         prompt += (
             f" Oldingi javob yaroqsiz edi: {retry_error}. "
+            f"Ruxsat etilgan oraliq: {window_start:.2f}–{window_end:.2f} soniya. "
             "Har bir lavha davomiyligi 30–60 soniya bo'lishi shart. Qayta to'g'ri JSON qaytar."
         )
     return prompt
