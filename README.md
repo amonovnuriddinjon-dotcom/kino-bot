@@ -91,7 +91,7 @@ Yangi kino qo'shilganda bitta sharhli Reels avtomatik navbatga tushadi. Qo'lda: 
 
 1. Worker mavjud o'zbekcha transkriptni ishlatadi; topilmasa to'liq transkripsiya va tarjima qiladi.
 2. PySceneDetect sahnalarni ajratadi, har sahndan kichik kadr olinadi va Gemini sahna tavsifini yozadi. Gemini ishlamasa, faqat subtitr ishlatiladi.
-3. DeepSeek subtitr + sahna vaqtlariga tayanib 60–85 soniyalik og'zaki o'zbekcha sharh yozadi. Har gap uchun mos sahna kadrlari tanlanadi.
+3. DeepSeek avval transkriptga tayanib 150–210 so'zlik uzluksiz syujet hikoyasini yozadi. Kadr tavsifi taqiqlanadi. Keyin har gap uchun mos sahna kadrlari tanlanadi; DeepSeek ishlamasa vaqt va dialog kalit so'zlari bo'yicha zaxira tanlov ishlatiladi.
 4. `REELS_AUTO_APPROVE=true` bo'lsa ssenariy tasdiqsiz renderga o'tadi. `false` bo'lsa admin tasdiqlashi, tahrirlashi yoki qayta yozdirishi mumkin.
 5. Matn Edge TTS `uz-UZ-SardorNeural` ovoziga `+8%` tezlik va `+2Hz` pitch bilan aylantiriladi.
 6. Qora hoshiya kesiladi, kadr ~4:3 qilib yonlari olinadi va 720 kenglikka to'ldiriladi; yuqori/pastida qora joy qoladi. Har gap uchun 1.2–3 soniyalik 2–4 kadr montaj qilinadi.

@@ -1062,6 +1062,71 @@ def test_uzbek_apostrophes_are_normalized_for_display():
     assert normalize_uzbek_apostrophes("san'at maʼno") == "san’at ma’no"
 
 
+def test_story_validator_rejects_frame_captions_and_accepts_plot():
+    from reels.script import validate_story_text
+
+    bad = (
+        "Qora ko'ylakdagi ayol bolani bag'riga bosmoqda. "
+        "Ekranda josus yugurmoqda. Kadrda mashina ko'rinmoqda. "
+        "Qizil kurtkali erkak eshikni ochmoqda."
+    )
+    with pytest.raises(ValueError, match="taqiqlangan|ko'rinish|-moqda"):
+        validate_story_text(bad)
+
+    good_sentences = [
+        "Josus ta'tilda ham oilasini himoya qilishi kerak, chunki eski dushmanlari uni topib olgan.",
+        "U xotiniga hech narsa demaydi, lekin xavf yaqinlashayotganini sezadi.",
+        "Shu payt notanish odamlar uy atrofida paydo bo'ladi va Josus ularni kuzatadi.",
+        "Xotini bolani olib chiqmoqchi bo'ladi, ammo yo'l to'silganini bilib qoladi.",
+        "Natijada Josus yashirinish o'rniga dushmanga qarshi chiqishga majbur bo'ladi.",
+        "U eski aloqalaridan yordam so'raydi, lekin kimdir uni sotib yuborgan bo'ladi.",
+        "Keyin oila qochishga urinadi, biroq ta'qibchilar orqadan yetib keladi.",
+        "Josus bolani qutqarish uchun o'zini xavfga qo'yadi va vaqt yutadi.",
+        "Endi u dushmanning asosiy odamiga yetib boradi, lekin tuzoq ochiladi.",
+        "Oxiri Josus tanlov oldida qoladi: oilasimi yoki o'z jonimi?",
+    ]
+    filler = " ".join(["Josus oilasini asrash uchun harakat qiladi"] * 8)
+    story = " ".join(good_sentences) + " " + filler
+    while len(story.split()) < 150:
+        story += " Josus xavfni sezadi va oilasini himoya qiladi."
+    words = story.split()
+    if len(words) > 210:
+        story = " ".join(words[:210])
+    assert validate_story_text(story)
+
+
+def test_fallback_shot_map_follows_timeline_and_dialogue():
+    from reels.script import fallback_shot_map
+
+    segments = [
+        {"boshi": 0, "oxiri": 10, "matn": "Josus oilasini himoya qiladi."},
+        {"boshi": 10, "oxiri": 20, "matn": "Dushman uyga yaqinlashadi."},
+        {"boshi": 20, "oxiri": 30, "matn": "Natijada Josus qochishga majbur bo'ladi."},
+    ]
+    scenes = [
+        {"id": 1, "start": 2.0, "end": 6.0, "description": "oilaviy uy"},
+        {"id": 2, "start": 8.0, "end": 12.0, "description": "josus eshik oldida"},
+        {"id": 3, "start": 18.0, "end": 22.0, "description": "notanish odamlar"},
+        {"id": 4, "start": 24.0, "end": 28.0, "description": "dushman yaqinlashadi"},
+        {"id": 5, "start": 34.0, "end": 38.0, "description": "qochish"},
+        {"id": 6, "start": 40.0, "end": 44.0, "description": "mashina"},
+    ]
+    transcript = [
+        {"start": 3.0, "end": 5.0, "text": "Josus oilasini himoya qiladi"},
+        {"start": 19.0, "end": 21.0, "text": "Dushman uyga yaqinlashadi"},
+        {"start": 35.0, "end": 37.0, "text": "Qochish kerak"},
+    ]
+    mapped = fallback_shot_map(segments, scenes, transcript, 45.0)
+    ids = [shot["id"] for item in mapped for shot in item["sahnalar"]]
+    starts = []
+    by_id = {scene["id"]: scene["start"] for scene in scenes}
+    for item in mapped:
+        assert 1 <= len(item["sahnalar"]) <= 4
+        starts.extend(by_id[shot["id"]] for shot in item["sahnalar"])
+    assert len(ids) == len(set(ids))
+    assert starts == sorted(starts)
+
+
 def test_subtitle_text_uses_narration_not_scene_description():
     from reels.subtitles import chunk_words, narration_subtitle_words
 
