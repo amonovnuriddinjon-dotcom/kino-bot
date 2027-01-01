@@ -17,6 +17,7 @@ ENDING_EXCLUDE_RATIO = 0.08
 SNAP_PAD_SECONDS = 0.3
 NARRATION_RATIO = 0.55
 TARGET_CLIP_COUNT = 2
+CHUNK_CHARS = 14000
 
 _NARRATION_RE = re.compile(
     r"\b("
@@ -356,6 +357,24 @@ def heuristic_clips(
     return picked
 
 
+def split_transcript(segments: list[dict], duration: float, limit: int = CHUNK_CHARS) -> list[list[dict]]:
+    """Butun transkriptni modelga sig'adigan ketma-ket bo'laklarga ajratadi."""
+    chunks: list[list[dict]] = []
+    current: list[dict] = []
+    size = 0
+    for start, end, text in _usable_segments(segments, duration):
+        item = {"start": round(start, 2), "end": round(end, 2), "text": text}
+        length = len(json.dumps(item, ensure_ascii=False)) + 2
+        if current and size + length > limit:
+            chunks.append(current)
+            current, size = [], 0
+        current.append(item)
+        size += length
+    if current:
+        chunks.append(current)
+    return chunks
+
+
 def _selection_prompt(
     segments: list[dict],
     scenes: list[float],
@@ -369,40 +388,60 @@ def _selection_prompt(
         for start, end, text in _usable_segments(segments, duration)
     ]
     transcript = json.dumps(usable, ensure_ascii=False)
+    left = usable[0]["start"] if usable else window_start
+    right = usable[-1]["end"] if usable else window_end
+    near_scenes = [round(float(p), 1) for p in scenes if left <= float(p) <= right]
+    near_audio = sorted(round(float(p), 1) for p in audio_points if left <= float(p) <= right)
     prompt = (
-        "Kino uchun eng qiziqarli, mustaqil tushunarli IKKITA lavhani tanla. "
-        "Kulgili, tarang yoki jangari, hissiy yoxud kutilmagan kulminatsiyani afzal ko'r. "
-        "Har lavhaning birinchi 3 soniyasida kuchli hook, oxirida aniq payoff bo'lsin. "
-        "Suhbat o'rtasidan boshlama; payoffdan oldin tugatma. "
-        "Bir necha personaj muloqoti va harakatni statik manzara yoki yolg'iz kadrdan ustun qo'y. "
-        f"Faqat {window_start:.2f}–{window_end:.2f} soniya oralig'idan tanla. "
-        "Filmning ochilishi (~3%), yakuni (~8%), titr, studiya logotipi, kirish va asosan rivoyatli qismlar TAQIQLANADI. "
-        "Har biri 30–60 soniya, bir-biriga ustma-ust tushmasin. "
-        "Boshlanish va tugashni transcriptdagi gap chegarasiga qo'y, gap o'rtasidan kesma. "
-        "Faqat transcriptda bor voqeani tanla, yangi voqea o'ylab topma. Spoiler qilma. "
-        "Sahna chegaralari va ovoz faolligi nuqtalarini ham hisobga ol. "
-        "Har bir lavha uchun o'zbekcha qisqa sabab/hook yoz. "
-        "Faqat JSON massiv qaytar: [{\"matn\":\"qisqa sabab\",\"boshi\":12.5,\"oxiri\":50.0}]. "
+        "Quyida kinoning bir qismi transkripti. Undan Reels uchun eng kuchli, "
+        "kinoni ko'rmagan odamga ham tushunarli 1–2 lavhani tanla. "
+        "Lavha quyidagilardan biriga ega bo'lsin: xavf yoki tahdid, janjal, sir ochilishi, "
+        "kutilmagan burilish, kuchli hazil yoki hissiy portlash. Salomlashuv, yo'l yurish, "
+        "oddiy tushuntirish va sokin suhbatni tanlama. "
+        "Birinchi 3 soniyada tomoshabinni to'xtatadigan gap yoki harakat bo'lsin; "
+        "oxiri savol yoki keskin holatda tugasin, sirni to'liq ochma. "
+        "Har lavhaga ball ber (1–10): zaif sahnaga 5 dan yuqori qo'yma. "
+        f"Faqat {window_start:.2f}–{window_end:.2f} soniya oralig'idan. "
+        "Har biri 30–60 soniya, ustma-ust tushmasin, gap o'rtasidan kesma. "
+        "Faqat transkriptda bor voqea, yangi voqea o'ylab topma. "
+        "Faqat JSON massiv qaytar: "
+        "[{\"matn\":\"o'zbekcha qisqa hook\",\"boshi\":12.5,\"oxiri\":50.0,\"ball\":8}]. "
         f"Video davomiyligi: {duration:.2f} soniya. "
-        f"Sahna chegaralari: {scenes[:500]}. Ovoz faolligi: {audio_points[:500]}. "
+        f"Sahna chegaralari: {near_scenes[:300]}. Ovoz baland nuqtalar: {near_audio}. "
         f"Transcript: {transcript[:18000]}"
     )
     if retry_error:
         prompt += (
             f" Oldingi javob yaroqsiz edi: {retry_error}. "
-            f"Ruxsat etilgan oraliq: {window_start:.2f}–{window_end:.2f} soniya. "
             "Har bir lavha davomiyligi 30–60 soniya bo'lishi shart. Qayta to'g'ri JSON qaytar."
         )
     return prompt
 
 
-def choose_clips(segments: list[dict], scenes: list[float], audio_points: list[float],
-                 duration: float, api_key: str, model: str = "deepseek-chat") -> list[dict]:
-    # DeepSeek ulanishi o'zgarmaydi: faqat prompt va keyingi tekshiruv yangilanadi.
-    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com", max_retries=5)
+def _score(clip: dict) -> float:
+    try:
+        return float(clip.get("ball", 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def pick_best(candidates: list[tuple[float, dict]], count: int = TARGET_CLIP_COUNT) -> list[dict]:
+    """Ball bo'yicha eng yuqori, ustma-ust tushmaydigan lavhalar (vaqt tartibida)."""
+    picked: list[dict] = []
+    for _value, clip in sorted(candidates, key=lambda row: (-row[0], row[1]["boshi"])):
+        if any(_overlaps(clip, other) for other in picked):
+            continue
+        picked.append(clip)
+        if len(picked) >= count:
+            break
+    return sorted(picked, key=lambda item: item["boshi"])
+
+
+def _ask_chunk(client, model: str, chunk: list[dict], segments: list[dict], scenes: list[float],
+               audio_points: list[float], duration: float) -> list[tuple[float, dict]]:
     last_error = ""
     for attempt in range(3):
-        prompt = _selection_prompt(segments, scenes, audio_points, duration, last_error)
+        prompt = _selection_prompt(chunk, scenes, audio_points, duration, last_error)
         try:
             response = client.chat.completions.create(
                 model=model,
@@ -412,22 +451,35 @@ def choose_clips(segments: list[dict], scenes: list[float], audio_points: list[f
                 ],
                 temperature=0.2,
             )
-            content = response.choices[0].message.content or ""
-            parsed = parse_deepseek_clips(content)
+            parsed = parse_deepseek_clips(response.choices[0].message.content or "")
             log_proposed_clips(parsed)
-            salvaged = salvage_clips(parsed, segments, duration)
-            if not salvaged:
+            found = []
+            for raw in parsed:
+                for clip in salvage_clips([raw], segments, duration):
+                    found.append((_score(raw), clip))
+            if not found:
                 raise ValueError("DeepSeek javobidan yaroqli lavha chiqmadi.")
-            for index, clip in enumerate(salvaged, 1):
-                reason = clip["matn"] or "Sabab yozilmagan"
-                log.info(
-                    "Tanlangan lavha %s: %.1f–%.1f s. Hook: %s",
-                    index, clip["boshi"], clip["oxiri"], reason,
-                )
-            return salvaged
+            return found
         except Exception as exc:
             last_error = str(exc)
             log.warning("Lavha tanlash urinishi %s muvaffaqiyatsiz: %s", attempt + 1, last_error)
+    return []
+
+
+def choose_clips(segments: list[dict], scenes: list[float], audio_points: list[float],
+                 duration: float, api_key: str, model: str = "deepseek-chat") -> list[dict]:
+    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com", max_retries=5)
+    chunks = split_transcript(segments, duration)
+    candidates: list[tuple[float, dict]] = []
+    for number, chunk in enumerate(chunks, 1):
+        log.info("Lavha qidirilmoqda: transkript qismi %s/%s", number, len(chunks))
+        candidates.extend(_ask_chunk(client, model, chunk, segments, scenes, audio_points, duration))
+    picked = pick_best(candidates)
+    if picked:
+        for index, clip in enumerate(picked, 1):
+            log.info("Tanlangan lavha %s: %.1f–%.1f s. Hook: %s",
+                     index, clip["boshi"], clip["oxiri"], clip["matn"] or "Sabab yozilmagan")
+        return picked
     fallback = heuristic_clips(segments, scenes, audio_points, duration)
     if fallback:
         log.warning("DeepSeek yaroqli lavha bermadi; audio/sahna zaxira tanlovi ishlatildi.")
