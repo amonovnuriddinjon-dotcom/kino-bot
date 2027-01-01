@@ -3,29 +3,21 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from battle_shorts.config import HEIGHT, WIDTH
 from battle_shorts.fonts import bold_font_path
-from battle_shorts.physics import tangent_points
-from battle_shorts.sim import ARENA_CX, ARENA_CY, ARENA_R, INTRO_SECONDS, BattleState
+from battle_shorts.sim import ARENA_CX, ARENA_CY, ARENA_R, INTRO_SECONDS, BattleState, ray_base
 
-FONT_LG = None
-FONT_MD = None
-FONT_SM = None
-SAFE_TOP = 220
-SAFE_BOTTOM = 1480
-SAFE_RIGHT = WIDTH - 140
+FONT_CACHE: dict[int, ImageFont.FreeTypeFont] = {}
+ARENA_BG: Image.Image | None = None
 
 
-def _fonts():
-    global FONT_LG, FONT_MD, FONT_SM
-    if FONT_LG is None:
-        path = bold_font_path()
-        FONT_LG = ImageFont.truetype(path, 64)
-        FONT_MD = ImageFont.truetype(path, 36)
-        FONT_SM = ImageFont.truetype(path, 26)
-    return FONT_LG, FONT_MD, FONT_SM
+def _font(size: int) -> ImageFont.FreeTypeFont:
+    if size not in FONT_CACHE:
+        FONT_CACHE[size] = ImageFont.truetype(bold_font_path(), size)
+    return FONT_CACHE[size]
 
 
 def _hex(color: str) -> tuple[int, int, int]:
@@ -35,235 +27,207 @@ def _hex(color: str) -> tuple[int, int, int]:
     return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
 
 
-def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int, start: int = 64) -> ImageFont.FreeTypeFont:
+def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int, start: int = 48) -> ImageFont.FreeTypeFont:
     size = start
-    path = bold_font_path()
-    while size > 28:
-        font = ImageFont.truetype(path, size)
+    while size > 26:
+        font = _font(size)
         bbox = draw.textbbox((0, 0), text, font=font)
         if bbox[2] - bbox[0] <= max_width:
             return font
         size -= 2
-    return ImageFont.truetype(path, 28)
+    return _font(26)
 
 
-def _paste_avatar(canvas: Image.Image, avatar: Image.Image, x: float, y: float, radius: int, color: str, dim: bool = False) -> None:
-    sprite = avatar.resize((radius * 2, radius * 2), Image.Resampling.LANCZOS)
+def _arena_background() -> Image.Image:
+    global ARENA_BG
+    if ARENA_BG is not None:
+        return ARENA_BG
+    yy, xx = np.mgrid[0:HEIGHT, 0:WIDTH]
+    dist = np.sqrt((xx - ARENA_CX) ** 2 + (yy - ARENA_CY) ** 2)
+    t = np.clip(dist / ARENA_R, 0, 1)[..., None]
+    centre = np.array([11, 16, 32], dtype=np.float32)
+    edge = np.array([5, 7, 13], dtype=np.float32)
+    rgb = (centre * (1 - t) + edge * t).astype(np.uint8)
+    rgb[dist > ARENA_R] = 0
+    ARENA_BG = Image.fromarray(rgb, "RGB")
+    return ARENA_BG
+
+
+def _paste_avatar(canvas: Image.Image, avatar: Image.Image, x: float, y: float, diameter: int, color: str, dim: bool = False, border: int = 4) -> None:
+    sprite = avatar.resize((diameter, diameter), Image.Resampling.LANCZOS)
     if dim:
-        sprite = Image.blend(sprite, Image.new("RGBA", sprite.size, (0, 0, 0, 180)), 0.55)
+        sprite = Image.blend(sprite, Image.new("RGBA", sprite.size, (0, 0, 0, 190)), 0.6)
+    radius = diameter / 2
     glow = ImageDraw.Draw(canvas, "RGBA")
     rgb = _hex(color)
-    glow.ellipse((x - radius - 10, y - radius - 10, x + radius + 10, y + radius + 10), outline=rgb + (90,), width=10)
+    glow.ellipse((x - radius - 6, y - radius - 6, x + radius + 6, y + radius + 6), outline=rgb + (110,), width=border + 4)
     canvas.paste(sprite, (int(x - radius), int(y - radius)), sprite)
-    ImageDraw.Draw(canvas).ellipse((x - radius, y - radius, x + radius, y + radius), outline=color, width=7)
+    ImageDraw.Draw(canvas).ellipse((x - radius, y - radius, x + radius, y + radius), outline=color, width=border)
 
 
 def draw_frame(state: BattleState, avatars: list[Image.Image]) -> Image.Image:
-    canvas = Image.new("RGB", (WIDTH, HEIGHT), (8, 8, 10))
+    canvas = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
+    canvas.paste(_arena_background())
     draw = ImageDraw.Draw(canvas, "RGBA")
-    font_lg, font_md, font_sm = _fonts()
-    shake_x = int(math.sin(state.time * 40) * 12 * state.shake)
-    shake_y = int(math.cos(state.time * 36) * 10 * state.shake)
+    shake_x = int(math.sin(state.time * 42) * 8 * state.shake)
+    shake_y = int(math.cos(state.time * 37) * 6 * state.shake)
 
-    title_font = _fit_font(draw, state.title, 900, 64)
-    bbox = draw.textbbox((0, 0), state.title, font=title_font)
-    draw.text(((WIDTH - (bbox[2] - bbox[0])) / 2, SAFE_TOP), state.title, fill="white", font=title_font)
-    left = sum(1 for fighter in state.fighters if fighter.body.alive)
-    remain = max(0, int(math.ceil(state.planned_end - state.time)))
-    counter = f"{left} LEFT  •  0:{remain:02d}"
-    bbox = draw.textbbox((0, 0), counter, font=font_md)
-    draw.text(((WIDTH - (bbox[2] - bbox[0])) / 2, SAFE_TOP + 78), counter, fill=(230, 230, 230), font=font_md)
-
-    if state.mode == "duel":
-        _draw_hp_bars(draw, state, font_sm)
-
-    if state.phase == "intro":
-        _draw_wheel(draw, state)
-        pop = 1.0 + 0.18 * math.sin(state.time * 14)
-        label = str(state.countdown)
-        font = ImageFont.truetype(bold_font_path(), int(84 * pop))
-        bbox = draw.textbbox((0, 0), label, font=font)
-        draw.text(((WIDTH - (bbox[2] - bbox[0])) / 2, ARENA_CY - 340), label, fill="white", font=font)
+    if state.phase == "intro" and state.mode == "rays":
+        _draw_intro(canvas, draw, state, avatars)
+        _draw_hud(canvas, state)
         return canvas
 
-    if state.phase == "outro" and state.winner is not None:
-        _draw_winner(canvas, draw, state, avatars, font_lg, font_md)
-        return canvas
+    if state.mode == "duel" and state.phase != "outro":
+        _draw_duel_hud(draw, state)
 
-    if state.mode == "duel":
-        _draw_road(draw, shake_x, shake_y)
-    else:
-        _draw_arena_ring(draw, state, shake_x, shake_y)
-        canvas = _draw_laser_fans(canvas, state, shake_x, shake_y)
+    dim = 0.30 if state.phase == "outro" else 1.0
+    if state.mode == "rays":
+        canvas = _draw_rays(canvas, state, shake_x, shake_y, dim)
         draw = ImageDraw.Draw(canvas, "RGBA")
+    elif state.phase != "outro":
+        _draw_road(draw)
 
-    for pickup in state.pickups:
-        _draw_pickup(draw, pickup, font_sm)
+    _draw_ring(draw, state, shake_x, shake_y, dim)
+
+    if state.phase != "outro":
+        for pickup in state.pickups:
+            _draw_pickup(draw, pickup)
+        for beam in state.beams:
+            draw.line((beam.x1, beam.y1, beam.x2, beam.y2), fill=_hex(beam.color) + (220,), width=7)
+        for index, fighter in enumerate(state.fighters):
+            if not fighter.body.alive:
+                continue
+            x = fighter.body.x + shake_x
+            y = fighter.body.y + shake_y
+            diameter = int(fighter.body.radius * 2)
+            _paste_avatar(canvas, avatars[index], x, y, diameter, fighter.border, border=4)
+            hp = str(max(0, int(round(fighter.hp))))
+            font = _font(26)
+            bbox = draw.textbbox((0, 0), hp, font=font)
+            draw.text((x - (bbox[2] - bbox[0]) / 2, y + fighter.body.radius + 6), hp, fill="white", font=font)
 
     for wave in state.shockwaves:
         rgb = _hex(wave.color)
-        draw.ellipse(
-            (wave.x - wave.radius, wave.y - wave.radius, wave.x + wave.radius, wave.y + wave.radius),
-            outline=rgb + (180,), width=6,
-        )
-
-    for beam in state.beams:
-        draw.line((beam.x1, beam.y1, beam.x2, beam.y2), fill=_hex(beam.color) + (220,), width=8)
-
-    for index, fighter in enumerate(state.fighters):
-        if not fighter.body.alive:
-            continue
-        x = fighter.body.x + shake_x
-        y = fighter.body.y + shake_y
-        _paste_avatar(canvas, avatars[index], x, y, int(fighter.body.radius), fighter.border)
-        if fighter.attack > 0:
-            _draw_attack(draw, fighter)
-        hp = str(max(0, int(fighter.hp)))
-        bbox = draw.textbbox((0, 0), hp, font=font_sm)
-        hp_y = min(y + fighter.body.radius + 6, ARENA_CY + state.world.radius - 28)
-        hp_x = min(max(x, ARENA_CX - state.world.radius + 20), ARENA_CX + state.world.radius - 20)
-        draw.text((hp_x - (bbox[2] - bbox[0]) / 2, hp_y), hp, fill="white", font=font_sm)
-
+        draw.ellipse((wave.x - wave.radius, wave.y - wave.radius, wave.x + wave.radius, wave.y + wave.radius), outline=rgb + (170,), width=5)
     for particle in state.particles:
-        r = max(2, int(particle.size * particle.life))
-        draw.ellipse((particle.x - r, particle.y - r, particle.x + r, particle.y + r), fill=_hex(particle.color) + (210,))
+        r = max(2, int(particle.size * max(0.3, particle.life)))
+        draw.ellipse((particle.x - r, particle.y - r, particle.x + r, particle.y + r), fill=_hex(particle.color) + (220,))
 
-    if state.flash > 0:
-        flash = Image.new("RGB", canvas.size, (255, 255, 255))
-        canvas = Image.blend(canvas, flash, min(0.35, state.flash))
-
-    _draw_bottom_row(canvas, ImageDraw.Draw(canvas, "RGBA"), state, avatars, font_sm)
+    if state.phase == "outro" and state.winner is not None:
+        _draw_winner(canvas, state, avatars)
+    else:
+        _draw_bottom_row(canvas, state, avatars, fade=1.0)
+    _draw_hud(canvas, state)
     return canvas
 
 
-def _draw_arena_ring(draw: ImageDraw.ImageDraw, state: BattleState, shake_x: int, shake_y: int) -> None:
-    radius = state.world.radius
+def _draw_hud(canvas: Image.Image, state: BattleState) -> None:
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    title_font = _fit_font(draw, state.title, 900, 48)
+    draw.text((WIDTH / 2, 230), state.title, fill="white", font=title_font, anchor="mt")
+    left = sum(1 for fighter in state.fighters if fighter.body.alive)
+    remain = max(0, int(math.ceil(state.planned_end - state.time)))
+    counter = f"{left} LEFT  •  0:{remain:02d}"
+    counter_color = (255, 64, 64) if remain <= 5 and state.phase != "outro" else (255, 255, 255)
+    draw.text((WIDTH / 2, 292), counter, fill=counter_color, font=_font(28), anchor="mt")
+
+
+def _draw_ring(draw, state, shake_x, shake_y, dim: float) -> None:
+    radius = state.world.radius if state.mode == "rays" else ARENA_R
+    alpha = int(255 * dim)
     box = (ARENA_CX - radius + shake_x, ARENA_CY - radius + shake_y, ARENA_CX + radius + shake_x, ARENA_CY + radius + shake_y)
-    draw.ellipse(box, outline=(255, 255, 255, 50), width=22)
-    draw.ellipse(box, outline="white", width=8)
+    draw.ellipse(box, outline=(180, 220, 255, int(70 * dim)), width=16)
+    draw.ellipse(box, outline=(255, 255, 255, alpha), width=4)
 
 
-def _draw_laser_fans(canvas: Image.Image, state: BattleState, shake_x: int, shake_y: int) -> None:
+def _draw_intro(canvas, draw, state, avatars) -> None:
+    colors = [fighter.color for fighter in state.fighters]
+    box = (ARENA_CX - ARENA_R, ARENA_CY - ARENA_R, ARENA_CX + ARENA_R, ARENA_CY + ARENA_R)
+    slice_angle = 360 / max(1, len(colors))
+    for index, color in enumerate(colors):
+        draw.pieslice(box, -90 + index * slice_angle, -90 + (index + 1) * slice_angle, fill=color)
+    _draw_ring(draw, state, 0, 0, 1.0)
+    for index, fighter in enumerate(state.fighters):
+        _paste_avatar(canvas, avatars[index], fighter.body.x, fighter.body.y, 64, "#111111", border=3)
+    label = str(state.countdown)
+    draw.text((ARENA_CX, ARENA_CY), label, fill=(255, 214, 40), font=_font(120), anchor="mm")
+    _draw_bottom_row(canvas, state, avatars, fade=1.0)
+
+
+def _draw_rays(canvas: Image.Image, state: BattleState, shake_x: int, shake_y: int, dim: float) -> Image.Image:
     overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     glow = ImageDraw.Draw(overlay, "RGBA")
     for ray in state.rays:
         owner = state.fighters[ray.owner]
         if not owner.body.alive:
             continue
-        age = max(0.0, state.time - ray.born)
-        fade = max(0.15, 1.0 - age / ray.life)
-        t1, t2 = tangent_points(owner.body.x, owner.body.y, owner.body.radius, ray.ix, ray.iy)
+        b1, b2 = ray_base(ray, owner)
         rgb = _hex(owner.color)
-        origin = (ray.ix + shake_x, ray.iy + shake_y)
-        steps = 14
+        fade = ray.fade * (0.18 if dim < 1 else 1.0)
+        apex = (ray.ix + shake_x, ray.iy + shake_y)
+        glow.polygon([apex, (b1[0] + shake_x, b1[1] + shake_y), (b2[0] + shake_x, b2[1] + shake_y)], fill=rgb + (int(28 * fade),))
+        steps = 12
         for step in range(steps + 1):
             t = step / steps
-            tx = t1[0] + (t2[0] - t1[0]) * t + shake_x
-            ty = t1[1] + (t2[1] - t1[1]) * t + shake_y
-            glow.line([origin, (tx, ty)], fill=rgb + (int(40 * fade),), width=7)
-            glow.line([origin, (tx, ty)], fill=rgb + (int(210 * fade),), width=2)
-    lit = ImageChops.add(canvas.convert("RGBA"), overlay)
-    return lit.convert("RGB")
+            tx = b1[0] + (b2[0] - b1[0]) * t + shake_x
+            ty = b1[1] + (b2[1] - b1[1]) * t + shake_y
+            glow.line([apex, (tx, ty)], fill=rgb + (int(55 * fade),), width=5)
+            glow.line([apex, (tx, ty)], fill=rgb + (int(230 * fade),), width=2)
+    return ImageChops.add(canvas.convert("RGBA"), overlay).convert("RGB")
 
 
-def _draw_road(draw: ImageDraw.ImageDraw, shake_x: int, shake_y: int) -> None:
-    top = ARENA_CY - 250
-    bottom = ARENA_CY + 430
-    draw.polygon(
-        [(220 + shake_x, top + shake_y), (860 + shake_x, top + shake_y), (980 + shake_x, bottom + shake_y), (100 + shake_x, bottom + shake_y)],
-        fill=(42, 42, 46, 255),
-    )
-    draw.line((540 + shake_x, top + 20, 540 + shake_x, bottom - 20), fill=(230, 210, 80, 220), width=8)
-    for y in range(int(top) + 40, int(bottom) - 20, 70):
-        draw.line((530 + shake_x, y + shake_y, 550 + shake_x, y + 28 + shake_y), fill=(240, 220, 90, 200), width=6)
+def _draw_bottom_row(canvas, state: BattleState, avatars, fade: float) -> None:
+    if fade <= 0.05:
+        return
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    count = len(state.fighters)
+    usable = 900
+    slot = usable / count
+    y = 1250
+    for index, fighter in enumerate(state.fighters):
+        x = 90 + slot * index + slot / 2
+        alive = fighter.body.alive
+        _paste_avatar(canvas, avatars[index], x, y, 46, fighter.border, dim=not alive, border=3)
+        label = "OUT" if not alive else str(max(0, int(round(fighter.hp))))
+        color = (150, 150, 150) if not alive else _hex(fighter.color)
+        draw.text((x, y + 40), label, fill=color + (int(255 * fade),), font=_font(22), anchor="mt")
 
 
-def _draw_wheel(draw: ImageDraw.ImageDraw, state: BattleState) -> None:
-    colors = [fighter.color for fighter in state.fighters]
-    start = state.time * 280
-    box = (ARENA_CX - 240, ARENA_CY - 240, ARENA_CX + 240, ARENA_CY + 240)
-    slice_angle = 360 / max(1, len(colors))
-    for index, color in enumerate(colors):
-        draw.pieslice(box, start + index * slice_angle, start + (index + 1) * slice_angle, fill=color)
+def _draw_winner(canvas: Image.Image, state: BattleState, avatars) -> None:
+    winner = state.fighters[state.winner]
+    progress = min(1.0, max(0.0, (state.time - state.last_ko) / 0.7))
+    x = winner.body.x + (ARENA_CX - winner.body.x) * progress
+    y = winner.body.y + (ARENA_CY - winner.body.y) * progress
+    diameter = int(64 + (300 - 64) * progress)
+    _draw_bottom_row(canvas, state, avatars, fade=max(0.0, 1.0 - progress * 1.4))
+    glow = ImageDraw.Draw(canvas, "RGBA")
+    radius = diameter / 2
+    glow.ellipse((x - radius - 16, y - radius - 16, x + radius + 16, y + radius + 16), outline=(255, 214, 40, 180), width=14)
+    _paste_avatar(canvas, avatars[state.winner], x, y, diameter, "#FFD628", border=8)
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    draw.text((ARENA_CX, 980), "WINNER!", fill=(255, 214, 40), font=_font(72), anchor="mm")
+    name_font = _fit_font(draw, winner.name.upper(), 900, 52)
+    draw.text((ARENA_CX, 1060), winner.name.upper(), fill=(255, 236, 140), font=name_font, anchor="mm")
+    draw.text((ARENA_CX, 1120), f"{winner.rays_made} RAYS REMAINING", fill="white", font=_font(28), anchor="mm")
+    draw.text((ARENA_CX, 1400), "COMMENT YOUR FAVORITE", fill=(255, 70, 120), font=_font(34), anchor="mm")
+    draw.polygon([(ARENA_CX - 14, 1440), (ARENA_CX + 14, 1440), (ARENA_CX, 1468)], fill=(255, 70, 120))
 
 
-def _draw_hp_bars(draw: ImageDraw.ImageDraw, state: BattleState, font) -> None:
+def _draw_duel_hud(draw, state) -> None:
     for index, fighter in enumerate(state.fighters[:2]):
         x = 70 if index == 0 else 560
-        draw.text((x, SAFE_TOP + 130), fighter.name.upper(), fill="white", font=font)
-        draw.rectangle((x, SAFE_TOP + 168, x + 450, SAFE_TOP + 204), outline="white", width=3)
-        width = int(444 * max(0.0, fighter.hp) / fighter.max_hp)
-        draw.rectangle((x + 3, SAFE_TOP + 171, x + 3 + width, SAFE_TOP + 201), fill=fighter.color)
+        draw.text((x, 340), fighter.name.upper(), fill="white", font=_font(26))
+        draw.rectangle((x, 376, x + 450, 410), outline="white", width=3)
+        width = int(444 * max(0.0, fighter.hp) / max(fighter.max_hp, 1))
+        draw.rectangle((x + 3, 379, x + 3 + width, 407), fill=fighter.color)
 
 
-def _draw_bottom_row(canvas, draw, state: BattleState, avatars, font) -> None:
-    count = len(state.fighters)
-    usable = SAFE_RIGHT - 40
-    slot = usable / count
-    y = 1360
-    for index, fighter in enumerate(state.fighters):
-        x = 40 + slot * index + slot / 2
-        alive = fighter.body.alive
-        _paste_avatar(canvas, avatars[index], x, y, 34, fighter.border, dim=not alive)
-        label = "OUT" if not alive else str(max(0, int(fighter.hp)))
-        bbox = draw.textbbox((0, 0), label, font=font)
-        draw.text((x - (bbox[2] - bbox[0]) / 2, y + 42), label, fill=(180, 180, 180) if not alive else "white", font=font)
+def _draw_road(draw) -> None:
+    draw.polygon([(240, 430), (840, 430), (980, 1180), (100, 1180)], fill=(42, 42, 46, 255))
+    draw.line((540, 450, 540, 1160), fill=(230, 210, 80, 220), width=8)
 
 
-def _draw_winner(canvas, draw, state, avatars, font_lg, font_md) -> None:
-    winner = state.fighters[state.winner]
-    pulse = 1.0 + 0.07 * math.sin(state.time * 8)
-    radius = int(168 * pulse)
-    rgb = _hex(winner.color)
-    draw.ellipse((WIDTH / 2 - radius - 36, 700 - radius - 36, WIDTH / 2 + radius + 36, 700 + radius + 36), outline=rgb + (160,), width=18)
-    _paste_avatar(canvas, avatars[state.winner], WIDTH / 2, 700, radius, winner.color)
-    for i in range(28):
-        ang = state.time * 2 + i
-        x = WIDTH / 2 + math.cos(ang) * (180 + (i % 5) * 18)
-        y = 700 + math.sin(ang * 1.3) * (140 + (i % 4) * 16)
-        draw.rectangle((x, y, x + 10, y + 16), fill=BRIGHT[i % len(BRIGHT)])
-    draw.text((WIDTH / 2, 960), "WINNER!", fill="white", font=font_lg, anchor="mm")
-    name = winner.name.upper()
-    font = _fit_font(draw, name, 900, 56)
-    draw.text((WIDTH / 2, 1040), name, fill=winner.color, font=font, anchor="mm")
-    stat = f"{len(state.fighters)} FIGHTERS  •  {state.hits} HITS  •  {int(max(0, winner.hp))} HP LEFT"
-    draw.text((WIDTH / 2, 1110), stat, fill=(220, 220, 220), font=font_md, anchor="mm")
-    draw.text((WIDTH / 2, 1400), "COMMENT YOUR FAVORITE", fill="white", font=font_md, anchor="mm")
-    draw.polygon([(WIDTH / 2 - 16, 1440), (WIDTH / 2 + 16, 1440), (WIDTH / 2, 1470)], fill="white")
-
-
-BRIGHT = [(255, 176, 0), (0, 212, 255), (255, 79, 216), (124, 255, 107), (255, 255, 255)]
-
-
-def _draw_pickup(draw: ImageDraw.ImageDraw, pickup, font) -> None:
-    y = pickup.y - 30 * pickup.rise
-    draw.ellipse((pickup.x - 28, y + 18, pickup.x + 28, y + 34), fill=(20, 20, 20, 160))
-    kind = pickup.kind
-    if kind == "sword":
-        draw.polygon([(pickup.x, y - 26), (pickup.x + 8, y + 10), (pickup.x - 8, y + 10)], fill=(220, 220, 230))
-        draw.rectangle((pickup.x - 12, y + 10, pickup.x + 12, y + 16), fill=(180, 140, 60))
-    elif kind == "hammer":
-        draw.rectangle((pickup.x - 16, y - 22, pickup.x + 16, y - 6), fill=(160, 160, 170))
-        draw.rectangle((pickup.x - 4, y - 6, pickup.x + 4, y + 20), fill=(120, 80, 40))
-    elif kind == "bomb":
-        draw.ellipse((pickup.x - 16, y - 14, pickup.x + 16, y + 18), fill=(30, 30, 30))
-        draw.line((pickup.x + 8, y - 14, pickup.x + 16, y - 26), fill=(255, 180, 40), width=3)
-    elif kind == "laser":
-        draw.rectangle((pickup.x - 18, y - 8, pickup.x + 16, y + 8), fill=(80, 200, 255))
-        draw.polygon([(pickup.x + 16, y - 6), (pickup.x + 28, y), (pickup.x + 16, y + 6)], fill=(255, 80, 80))
-    elif kind == "shield":
-        draw.polygon([(pickup.x, y - 22), (pickup.x + 18, y - 8), (pickup.x + 12, y + 18), (pickup.x - 12, y + 18), (pickup.x - 18, y - 8)], fill=(80, 160, 255))
-    else:
-        draw.ellipse((pickup.x - 16, y - 10, pickup.x, y + 8), fill=(230, 40, 70))
-        draw.ellipse((pickup.x, y - 10, pickup.x + 16, y + 8), fill=(230, 40, 70))
-        draw.polygon([(pickup.x - 16, y), (pickup.x + 16, y), (pickup.x, y + 20)], fill=(230, 40, 70))
-
-
-def _draw_attack(draw: ImageDraw.ImageDraw, fighter) -> None:
-    x, y = fighter.body.x, fighter.body.y
-    if fighter.attack_kind == "sword":
-        draw.arc((x - 90, y - 90, x + 90, y + 90), 200, 340, fill=(255, 255, 255, 200), width=6)
-    elif fighter.attack_kind == "hammer":
-        draw.rectangle((x + 40, y - 30, x + 78, y - 8), fill=(190, 190, 200))
-    elif fighter.attack_kind == "laser":
-        draw.line((x, y, x + 80, y - 20), fill=(80, 220, 255), width=5)
+def _draw_pickup(draw, pickup) -> None:
+    y = pickup.y - 24 * pickup.rise
+    draw.ellipse((pickup.x - 22, y - 22, pickup.x + 22, y + 22), fill=(255, 210, 70, 230))
+    draw.text((pickup.x, y), pickup.kind[:2].upper(), fill="black", font=_font(18), anchor="mm")

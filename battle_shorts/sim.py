@@ -12,17 +12,17 @@ from battle_shorts.physics import (
     circle_hits_triangle,
     seeded_rng,
     step_world,
-    tangent_points,
 )
 
 ARENA_CX = WIDTH / 2
-ARENA_CY = 900
-ARENA_R = 470
-AVATAR_R = 75
+ARENA_CY = 650
+ARENA_R = 480
+AVATAR_R = 32
 INTRO_SECONDS = 2.0
-PLANNED_SECONDS = 34.0
-OUTRO_SECONDS = 4.0
+PLANNED_SECONDS = 30.0
+OUTRO_SECONDS = 2.6
 BRIGHT_COLORS = ("#FFB000", "#00D4FF", "#FF4FD8", "#7CFF6B", "#B18CFF", "#FFFFFF", "#4D8DFF", "#FF8A65")
+INTRO_COLORS = ("#00E5FF", "#E10600", "#FF2BD6", "#FFE14A", "#39FF14", "#B14DFF", "#FF8A00", "#F2F2F2")
 PICKUPS = ("sword", "hammer", "bomb", "laser", "shield", "heart")
 
 
@@ -34,6 +34,7 @@ class Fighter:
     hp: float
     max_hp: float
     body: Body
+    rays_made: int = 0
     weapon: str = ""
     shield: float = 0.0
     speed_boost: float = 0.0
@@ -47,7 +48,7 @@ class Ray:
     ix: float
     iy: float
     born: float
-    life: float = 3.2
+    fade: float = 1.0
 
 
 @dataclass
@@ -112,6 +113,18 @@ class BattleState:
     events: list[tuple[float, str]] = field(default_factory=list)
 
 
+def ray_base(ray: Ray, fighter: Fighter) -> tuple[tuple[float, float], tuple[float, float]]:
+    dx = fighter.body.x - ray.ix
+    dy = fighter.body.y - ray.iy
+    dist = math.hypot(dx, dy) or 1.0
+    px, py = -dy / dist, dx / dist
+    half = fighter.body.radius
+    return (
+        (fighter.body.x + px * half, fighter.body.y + py * half),
+        (fighter.body.x - px * half, fighter.body.y - py * half),
+    )
+
+
 def _rgb(color: str) -> tuple[int, int, int]:
     text = color.lstrip("#")
     if len(text) == 3:
@@ -128,11 +141,7 @@ def _visible_color(color: str, used: list[str]) -> str:
     rgb = _rgb(color)
     maximum = max(rgb)
     if maximum < 90:
-        bright = "#FFFFFF"
-        for candidate in BRIGHT_COLORS:
-            if candidate.lower() not in [c.lower() for c in used]:
-                bright = candidate
-                break
+        bright = BRIGHT_COLORS[len(used) % len(BRIGHT_COLORS)]
     elif maximum < 200:
         factor = 200 / maximum
         rgb = tuple(min(255, round(c * factor)) for c in rgb)
@@ -149,17 +158,24 @@ def _visible_color(color: str, used: list[str]) -> str:
     return bright
 
 
-def _spawn_fighters(entries: list[dict], rng, count: int) -> list[Fighter]:
+def _spawn_fighters(entries: list[dict], rng, count: int, mode: str) -> list[Fighter]:
     fighters = []
     used: list[str] = []
-    spread = ARENA_R * (0.68 if count > 2 else 0.40)
     for index, entry in enumerate(entries[:count]):
         angle = (2 * math.pi * index / count) - math.pi / 2
-        speed = 230 + float(rng.uniform(-15, 25))
-        heading = angle + math.pi / 2 + float(rng.uniform(-0.25, 0.25))
-        hp = float(rng.integers(110, 131))
-        color = _visible_color(entry["color"], used)
+        if mode == "rays":
+            color = INTRO_COLORS[index % len(INTRO_COLORS)]
+            radius = AVATAR_R
+            dist = ARENA_R - radius - 18
+            speed = 310 + float(rng.uniform(-20, 30))
+        else:
+            color = _visible_color(entry["color"], used)
+            radius = 70
+            dist = ARENA_R * 0.38
+            speed = 230 + float(rng.uniform(-15, 25))
         used.append(color)
+        heading = angle + math.pi / 2 + float(rng.uniform(-0.35, 0.35))
+        hp = float(rng.integers(110, 131))
         fighters.append(
             Fighter(
                 name=entry["name"],
@@ -168,11 +184,11 @@ def _spawn_fighters(entries: list[dict], rng, count: int) -> list[Fighter]:
                 hp=hp,
                 max_hp=hp,
                 body=Body(
-                    x=ARENA_CX + math.cos(angle) * spread,
-                    y=ARENA_CY + math.sin(angle) * spread,
+                    x=ARENA_CX + math.cos(angle) * dist,
+                    y=ARENA_CY + math.sin(angle) * dist,
                     vx=math.cos(heading) * speed,
                     vy=math.sin(heading) * speed,
-                    radius=AVATAR_R if count > 2 else 82,
+                    radius=radius,
                 ),
             )
         )
@@ -182,16 +198,15 @@ def _spawn_fighters(entries: list[dict], rng, count: int) -> list[Fighter]:
 def make_battle(mode: str, title: str, entries: list[dict], seed: int) -> tuple[BattleState, object]:
     rng = seeded_rng(seed)
     count = 2 if mode == "duel" else min(8, len(entries))
-    fighters = _spawn_fighters(entries, rng, count)
+    fighters = _spawn_fighters(entries, rng, count, mode)
     world = World(ARENA_CX, ARENA_CY, ARENA_R, [f.body for f in fighters])
-    state = BattleState(mode=mode, title=title, fighters=fighters, world=world)
-    return state, rng
+    return BattleState(mode=mode, title=title, fighters=fighters, world=world), rng
 
 
 def _burst(state: BattleState, rng) -> None:
     for fighter in state.fighters:
         angle = math.atan2(fighter.body.y - ARENA_CY, fighter.body.x - ARENA_CX)
-        speed = 260 + float(rng.uniform(0, 40))
+        speed = 320 + float(rng.uniform(0, 40))
         fighter.body.vx = math.cos(angle) * speed
         fighter.body.vy = math.sin(angle) * speed
 
@@ -200,19 +215,19 @@ def _explode(state: BattleState, fighter: Fighter, rng) -> None:
     fighter.body.alive = False
     fighter.hp = 0
     state.last_ko = state.time
-    state.shake = 1.0
-    state.flash = 0.18
+    state.shake = 0.7
+    state.flash = 0.12
     state.events.append((state.time, "boom"))
-    state.shockwaves.append(Shockwave(fighter.body.x, fighter.body.y, fighter.body.radius, 0.45, fighter.color))
-    count = int(rng.integers(40, 81))
-    for _ in range(count):
+    state.rays = [ray for ray in state.rays if state.fighters[ray.owner] is not fighter]
+    state.shockwaves.append(Shockwave(fighter.body.x, fighter.body.y, fighter.body.radius, 0.4, fighter.color))
+    for _ in range(int(rng.integers(46, 72))):
         angle = float(rng.uniform(0, math.tau))
-        speed = float(rng.uniform(90, 340))
+        speed = float(rng.uniform(80, 320))
         state.particles.append(
             Particle(
                 fighter.body.x, fighter.body.y,
                 math.cos(angle) * speed, math.sin(angle) * speed,
-                float(rng.uniform(0.45, 0.9)), fighter.color, float(rng.uniform(5, 12)),
+                float(rng.uniform(0.4, 0.85)), fighter.color, float(rng.uniform(4, 10)),
             )
         )
 
@@ -221,7 +236,7 @@ def _alive(state: BattleState) -> list[int]:
     return [i for i, fighter in enumerate(state.fighters) if fighter.body.alive]
 
 
-def _update_particles(state: BattleState, dt: float) -> None:
+def _update_fx(state: BattleState, dt: float) -> None:
     kept = []
     for particle in state.particles:
         particle.life -= dt
@@ -233,7 +248,7 @@ def _update_particles(state: BattleState, dt: float) -> None:
     waves = []
     for wave in state.shockwaves:
         wave.life -= dt
-        wave.radius += 220 * dt
+        wave.radius += 240 * dt
         if wave.life > 0:
             waves.append(wave)
     state.shockwaves = waves
@@ -247,22 +262,9 @@ def _update_particles(state: BattleState, dt: float) -> None:
     state.flash = max(0.0, state.flash - dt)
 
 
-def _damage_scale(state: BattleState) -> float:
-    fight = max(0.0, state.time - INTRO_SECONDS)
-    scale = 1.0 + fight * 0.03
-    alive = len(_alive(state))
-    expected_alive = max(1, 8 - int(max(0.0, fight - 5) / 2.8)) if state.mode == "rays" else (2 if fight < 20 else 1)
-    if alive > expected_alive:
-        scale *= 1.25
-    if state.time > 26:
-        scale *= 1.7
-        state.world.radius = max(320.0, state.world.radius - 10 * (1 / FPS))
-    return min(scale, 2.6)
-
-
 def _maybe_finish(state: BattleState) -> None:
     alive = _alive(state)
-    if len(alive) <= 1 or state.time >= 36:
+    if len(alive) <= 1 or state.time >= 31.2:
         state.winner = max(alive, key=lambda i: state.fighters[i].hp) if alive else 0
         state.phase = "outro"
         if state.last_ko <= 0:
@@ -270,78 +272,117 @@ def _maybe_finish(state: BattleState) -> None:
         state.events.append((state.time, "win"))
 
 
+def _rays_damage(state: BattleState) -> float:
+    fight = max(0.0, state.time - INTRO_SECONDS)
+    alive = len(_alive(state))
+    dps = 5.5
+    if fight < 4:
+        dps = 8.0
+    elif alive <= 2:
+        dps = 2.4
+    if state.time >= 29:
+        dps = 12.0
+    return dps
+
+
 def step_rays(state: BattleState, rng, dt: float) -> None:
     state.time += dt
     if state.phase == "intro":
-        state.countdown = 3 if state.time < 0.7 else 2 if state.time < 1.3 else 1
-        if abs(state.time - 0.05) < dt or abs(state.time - 0.7) < dt or abs(state.time - 1.3) < dt:
+        state.countdown = 3 if state.time < 0.66 else 2 if state.time < 1.33 else 1
+        if abs(state.time - 0.04) < dt or abs(state.time - 0.66) < dt or abs(state.time - 1.33) < dt:
             state.events.append((state.time, "beep"))
         if state.time >= INTRO_SECONDS:
             state.phase = "fight"
-            _burst(state, rng)
             state.events.append((state.time, "go"))
-        _update_particles(state, dt)
+        _update_fx(state, dt)
         return
     if state.phase == "outro":
-        _update_particles(state, dt)
+        _update_fx(state, dt)
         return
 
-    hits = step_world(state.world, dt)
+    hits = step_world(state.world, dt, collide=False)
     for index, ix, iy in hits:
-        if not state.fighters[index].body.alive:
+        fighter = state.fighters[index]
+        if not fighter.body.alive:
             continue
+        fighter.rays_made += 1
         owned = [ray for ray in state.rays if ray.owner == index]
         if len(owned) >= 3:
             oldest = min(owned, key=lambda ray: ray.born)
-            state.rays.remove(oldest)
+            oldest.fade = min(oldest.fade, 0.35)
         state.rays.append(Ray(index, ix, iy, state.time))
         state.events.append((state.time, "bounce"))
-    state.rays = [ray for ray in state.rays if state.time - ray.born <= ray.life and state.fighters[ray.owner].body.alive]
+        inward = math.atan2(ARENA_CY - iy, ARENA_CX - ix)
+        for _ in range(7):
+            angle = inward + float(rng.uniform(-0.5, 0.5))
+            speed = float(rng.uniform(60, 180))
+            state.particles.append(
+                Particle(ix, iy, math.cos(angle) * speed, math.sin(angle) * speed, 0.28, fighter.color, 5)
+            )
+    # Drop fully faded older rays, keep newest three visible per owner.
+    visible = []
+    for index in range(len(state.fighters)):
+        owned = sorted((ray for ray in state.rays if ray.owner == index), key=lambda ray: ray.born, reverse=True)
+        for rank, ray in enumerate(owned):
+            if rank >= 3:
+                ray.fade -= dt * 2.2
+            if ray.fade > 0.05 and state.fighters[index].body.alive:
+                visible.append(ray)
+    state.rays = visible
 
-    damage = 18.0 * dt * _damage_scale(state)
-    if state.last_ko and state.time - state.last_ko < 1.1:
-        damage *= 0.25
+    dps = _rays_damage(state) * dt
+    gained = [0.0] * len(state.fighters)
     for ray in state.rays:
         owner = state.fighters[ray.owner]
-        t1, t2 = tangent_points(owner.body.x, owner.body.y, owner.body.radius, ray.ix, ray.iy)
-        tri = ((ray.ix, ray.iy), t1, t2)
+        if not owner.body.alive or ray.fade < 0.2:
+            continue
+        b1, b2 = ray_base(ray, owner)
+        tri = ((ray.ix, ray.iy), b1, b2)
         for index, fighter in enumerate(state.fighters):
             if index == ray.owner or not fighter.body.alive:
                 continue
-            if circle_hits_triangle(fighter.body.x, fighter.body.y, fighter.body.radius * 0.9, tri):
-                fighter.hp -= damage
-                if int(state.time * FPS) % 5 == 0:
+            if circle_hits_triangle(fighter.body.x, fighter.body.y, fighter.body.radius * 0.85, tri):
+                fighter.hp -= dps
+                gained[ray.owner] += dps
+                if int(state.time * FPS) % 6 == 0:
                     state.hits += 1
                     state.events.append((state.time, "damage"))
-                    state.particles.append(Particle(fighter.body.x, fighter.body.y, 0, -50, 0.22, owner.color, 6))
                 if fighter.hp <= 0:
                     _explode(state, fighter, rng)
+    for index, amount in enumerate(gained):
+        if state.fighters[index].body.alive and amount:
+            state.fighters[index].hp += amount
 
-    _pace_eliminations(state, rng, dt)
+    _pace_rays(state, rng, dt)
     _maybe_finish(state)
-    _update_particles(state, dt)
+    _update_fx(state, dt)
 
 
-def _pace_eliminations(state: BattleState, rng, dt: float) -> None:
-    if state.mode != "rays" or state.phase != "fight":
+def _pace_rays(state: BattleState, rng, dt: float) -> None:
+    if state.phase != "fight":
         return
     fight = state.time - INTRO_SECONDS
-    # First KO around 6s of fighting, then one every ~3s, leaving a final duel.
-    target_dead = 0
-    if fight >= 5:
-        target_dead = min(6, 1 + int((fight - 5) / 2.8))
     alive = [fighter for fighter in state.fighters if fighter.body.alive]
     dead = len(state.fighters) - len(alive)
+    target_dead = 0
+    if fight >= 1.6:
+        target_dead = 1
+    if fight >= 4:
+        target_dead = 3
+    if fight >= 8:
+        target_dead = 5
+    if fight >= 11:
+        target_dead = 6
     if len(alive) == 2 and fight >= 24:
         weakest = min(alive, key=lambda fighter: fighter.hp)
-        weakest.hp -= 22 * dt
+        weakest.hp -= 55 * dt
         if weakest.hp <= 0:
             _explode(state, weakest, rng)
         return
     if dead >= target_dead or not alive:
         return
     weakest = min(alive, key=lambda fighter: fighter.hp)
-    weakest.hp -= 32 * dt
+    weakest.hp -= 42 * dt
     if weakest.hp <= 0:
         _explode(state, weakest, rng)
 
@@ -349,32 +390,27 @@ def _pace_eliminations(state: BattleState, rng, dt: float) -> None:
 def step_duel(state: BattleState, rng, dt: float) -> None:
     state.time += dt
     if state.phase == "intro":
-        state.countdown = 3 if state.time < 0.7 else 2 if state.time < 1.3 else 1
-        if abs(state.time - 0.05) < dt or abs(state.time - 0.7) < dt or abs(state.time - 1.3) < dt:
-            state.events.append((state.time, "beep"))
+        state.countdown = 3 if state.time < 0.66 else 2 if state.time < 1.33 else 1
         if state.time >= INTRO_SECONDS:
             state.phase = "fight"
             _burst(state, rng)
             state.events.append((state.time, "go"))
-        _update_particles(state, dt)
+        _update_fx(state, dt)
         return
     if state.phase == "outro":
-        _update_particles(state, dt)
+        _update_fx(state, dt)
         return
 
     if float(rng.random()) < 0.04 and len(state.pickups) < 3:
         x = float(rng.uniform(180, WIDTH - 180))
-        y = float(rng.uniform(ARENA_CY - 80, ARENA_CY + 280))
+        y = float(rng.uniform(ARENA_CY - 40, ARENA_CY + 280))
         state.pickups.append(Pickup(str(rng.choice(PICKUPS)), x, y, 6.5, 0.0))
-        for _ in range(10):
-            state.particles.append(Particle(x, y, float(rng.uniform(-40, 40)), float(rng.uniform(-80, -10)), 0.35, "#C2B280", 5))
 
     for fighter in state.fighters:
-        fighter.speed_boost = max(0.0, fighter.speed_boost - dt)
         fighter.shield = max(0.0, fighter.shield - dt)
         fighter.attack = max(0.0, fighter.attack - dt)
 
-    step_world(state.world, dt)
+    step_world(state.world, dt, collide=True)
     kept = []
     for pickup in state.pickups:
         pickup.ttl -= dt
@@ -382,7 +418,13 @@ def step_duel(state: BattleState, rng, dt: float) -> None:
         taken = False
         for fighter in state.fighters:
             if fighter.body.alive and math.hypot(fighter.body.x - pickup.x, fighter.body.y - pickup.y) <= fighter.body.radius + 28:
-                _apply_pickup(state, fighter, pickup.kind)
+                state.events.append((state.time, "pickup"))
+                if pickup.kind == "heart":
+                    fighter.hp = min(fighter.max_hp + 20, fighter.hp + 18)
+                elif pickup.kind == "shield":
+                    fighter.shield = 3.0
+                else:
+                    fighter.weapon = pickup.kind
                 taken = True
                 break
         if not taken and pickup.ttl > 0:
@@ -390,59 +432,37 @@ def step_duel(state: BattleState, rng, dt: float) -> None:
     state.pickups = kept
 
     a, b = state.fighters
-    reach = 36 if (a.weapon or b.weapon) else 8
-    dist = math.hypot(a.body.x - b.body.x, a.body.y - b.body.y) if a.body.alive and b.body.alive else 999
-    if a.body.alive and b.body.alive and dist <= a.body.radius + b.body.radius + reach:
-        _duel_hit(state, a, b, rng)
-        _duel_hit(state, b, a, rng)
-    elif a.body.alive and b.body.alive and dist < 240 and int(state.time * FPS) % 8 == 0:
-        closer = a if a.weapon else b
-        other = b if closer is a else a
-        _duel_hit(state, closer, other, rng)
-    elif a.body.alive and b.body.alive and a.weapon == "laser" and math.hypot(a.body.x - b.body.x, a.body.y - b.body.y) < 280:
-        _duel_hit(state, a, b, rng)
-    elif a.body.alive and b.body.alive and b.weapon == "laser" and math.hypot(a.body.x - b.body.x, a.body.y - b.body.y) < 280:
-        _duel_hit(state, b, a, rng)
-
-    if state.time > 22 and a.body.alive and b.body.alive:
-        chip = 3.2 * dt * _damage_scale(state)
-        a.hp -= chip
-        b.hp -= chip * 0.85
-        if a.hp <= 0:
-            _explode(state, a, rng)
-        if b.hp <= 0:
-            _explode(state, b, rng)
+    if a.body.alive and b.body.alive:
+        dist = math.hypot(a.body.x - b.body.x, a.body.y - b.body.y)
+        if dist <= a.body.radius + b.body.radius + 20 or (a.weapon == "laser" or b.weapon == "laser") and dist < 280:
+            _duel_hit(state, a, b, rng)
+            _duel_hit(state, b, a, rng)
+        if state.time > 22:
+            a.hp -= 2.4 * dt
+            b.hp -= 2.1 * dt
+            if a.hp <= 0:
+                _explode(state, a, rng)
+            if b.hp <= 0:
+                _explode(state, b, rng)
     _maybe_finish(state)
-    _update_particles(state, dt)
-
-
-def _apply_pickup(state: BattleState, fighter: Fighter, kind: str) -> None:
-    state.events.append((state.time, "pickup"))
-    if kind == "heart":
-        fighter.hp = min(fighter.max_hp, fighter.hp + 18)
-    elif kind == "shield":
-        fighter.shield = 3.0
-    else:
-        fighter.weapon = kind
+    _update_fx(state, dt)
 
 
 def _duel_hit(state: BattleState, attacker: Fighter, defender: Fighter, rng) -> None:
-    if attacker.attack > 0:
+    if attacker.attack > 0 or not attacker.body.alive or not defender.body.alive:
         return
-    scale = _damage_scale(state)
-    base = {"sword": 3.4, "hammer": 4.0, "bomb": 5.2, "laser": 3.6}.get(attacker.weapon, 2.2) * scale
+    base = {"sword": 3.2, "hammer": 3.8, "bomb": 4.6, "laser": 3.4}.get(attacker.weapon, 2.0)
     if defender.shield > 0:
         base *= 0.35
     defender.hp -= base
     attacker.attack = 0.28
     attacker.attack_kind = attacker.weapon or "punch"
     state.hits += 1
-    state.shake = 0.8
+    state.shake = 0.7
     state.events.append((state.time, "damage"))
     state.beams.append(Beam(attacker.body.x, attacker.body.y, defender.body.x, defender.body.y, 0.16, attacker.color))
     if attacker.weapon == "bomb":
         attacker.weapon = ""
-        state.shockwaves.append(Shockwave(defender.body.x, defender.body.y, 20, 0.3, "#FFB000"))
     if defender.hp <= 0:
         _explode(state, defender, rng)
 

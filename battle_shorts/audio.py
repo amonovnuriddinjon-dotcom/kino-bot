@@ -60,21 +60,26 @@ def sfx_fanfare() -> np.ndarray:
     return out
 
 
-def beat_loop(duration: float, bpm: float = 128.0) -> np.ndarray:
+def beat_loop(duration: float, bpm: float = 142.0) -> np.ndarray:
     n = int(SAMPLE_RATE * duration)
     out = np.zeros(n, dtype=np.float32)
     beat = 60.0 / bpm
     t = np.arange(n) / SAMPLE_RATE
-    bass = 0.08 * np.sin(2 * np.pi * 55 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * t / (beat * 4)))
+    bass = 0.11 * np.tanh(2.4 * np.sin(2 * np.pi * 46 * t)) * (0.55 + 0.45 * np.sin(2 * np.pi * t / (beat * 2)))
     out += bass.astype(np.float32)
     step = int(beat * SAMPLE_RATE)
-    kick = _tone(60, 0.12, 0.28, 14)
-    hat = _noise(0.04, 0.08, 40)
-    for start in range(0, n, step):
-        out[start : start + len(kick)] += kick[: max(0, n - start)]
-        hat_at = start + step // 2
-        if hat_at < n:
-            out[hat_at : hat_at + len(hat)] += hat[: max(0, n - hat_at)]
+    kick = _tone(52, 0.14, 0.34, 12)
+    snare = _noise(0.08, 0.16, 18)
+    hat = _noise(0.03, 0.10, 48)
+    cowbell = _tone(840, 0.06, 0.07, 20)
+    for index, start in enumerate(range(0, n, max(1, step // 2))):
+        if index % 2 == 0:
+            out[start : start + len(kick)] += kick[: max(0, n - start)]
+        else:
+            out[start : start + len(snare)] += snare[: max(0, n - start)]
+        out[start : start + len(hat)] += hat[: max(0, n - start)]
+        if index % 4 == 2:
+            out[start : start + len(cowbell)] += cowbell[: max(0, n - start)]
     return out
 
 

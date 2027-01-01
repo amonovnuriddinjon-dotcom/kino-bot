@@ -70,7 +70,7 @@ def collide_bodies(a: Body, b: Body) -> bool:
     return True
 
 
-def step_world(world: World, dt: float) -> list[tuple[int, float, float]]:
+def step_world(world: World, dt: float, collide: bool = True) -> list[tuple[int, float, float]]:
     hits = []
     for index, body in enumerate(world.bodies):
         if not body.alive:
@@ -80,11 +80,12 @@ def step_world(world: World, dt: float) -> list[tuple[int, float, float]]:
         hit, ix, iy = bounce_walls(body, world)
         if hit:
             hits.append((index, ix, iy))
-    for i, a in enumerate(world.bodies):
-        for b in world.bodies[i + 1 :]:
-            collide_bodies(a, b)
-            bounce_walls(a, world)
-            bounce_walls(b, world)
+    if collide:
+        for i, a in enumerate(world.bodies):
+            for b in world.bodies[i + 1 :]:
+                collide_bodies(a, b)
+                bounce_walls(a, world)
+                bounce_walls(b, world)
     return hits
 
 
