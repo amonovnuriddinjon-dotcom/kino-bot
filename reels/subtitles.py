@@ -176,9 +176,20 @@ def _ass_time(seconds: float) -> str:
     return f"{hours}:{minutes:02d}:{secs:05.2f}"
 
 
-def write_ass_file(chunks: list[dict], output: Path) -> Path:
+def write_ass_file(
+    chunks: list[dict],
+    output: Path,
+    hook_text: str = "",
+    hook_seconds: float = 2.5,
+) -> Path:
     output.parent.mkdir(parents=True, exist_ok=True)
     fontname = subtitle_fontname()
+    hook_lines = []
+    hook_size = 56
+    if hook_text:
+        from reels.hook import hook_font_size, wrap_hook_lines
+        hook_lines = wrap_hook_lines(hook_text, max_lines=3, max_chars=18)
+        hook_size = hook_font_size(hook_lines, PLAY_RES_X)
     lines = [
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -195,18 +206,36 @@ def write_ass_file(chunks: list[dict], output: Path) -> Path:
             f"Style: Default,{fontname},{FONT_SIZE},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,"
             f"-1,0,0,0,100,100,0,0,1,{OUTLINE},0,2,36,36,{MARGIN_V},1"
         ),
+        (
+            f"Style: Hook,{fontname},{hook_size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+            f"-1,0,0,0,100,100,0,0,3,6,0,8,40,40,170,1"
+        ),
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
+    if hook_lines:
+        lines.append(
+            "Dialogue: 1,{start},{end},Hook,,0,0,0,,{text}".format(
+                start=_ass_time(0.0),
+                end=_ass_time(hook_seconds),
+                text=r"\N".join(hook_lines),
+            )
+        )
     for chunk in chunks:
+        start = float(chunk["start"])
+        end = float(chunk["end"])
+        if hook_lines and end <= hook_seconds:
+            continue
+        if hook_lines and start < hook_seconds:
+            start = hook_seconds
         text = wrap_ass_lines(str(chunk.get("text", "")))
         if not text:
             continue
         lines.append(
             "Dialogue: 0,{start},{end},Default,,0,0,0,,{text}".format(
-                start=_ass_time(chunk["start"]),
-                end=_ass_time(chunk["end"]),
+                start=_ass_time(start),
+                end=_ass_time(end),
                 text=text,
             )
         )

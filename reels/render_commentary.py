@@ -253,6 +253,54 @@ def _concat_audio(files: list[Path], output: Path, work: Path) -> None:
     _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c:a", "aac", "-b:a", "128k", str(output)])
 
 
+def trim_voice_lead(path: Path, bounds: list[dict], max_lead: float = 0.25) -> tuple[Path, list[dict], float]:
+    """Boshidagi jimlikni kesadi; birinchi so'z 0.3 soniyadan oldin chiqsin."""
+    first = 0.0
+    if bounds:
+        try:
+            first = float(bounds[0].get("start", 0.0))
+        except (TypeError, ValueError):
+            first = 0.0
+    trim_at = max(0.0, first - 0.05) if first > max_lead else 0.0
+    if trim_at <= 0.01:
+        # TTS boshida jimlik bo'lishi mumkin; chegaralar bo'lmasa ham kesib ko'riladi.
+        trimmed = path.with_name(path.stem + "-trim" + path.suffix)
+        try:
+            _run([
+                "ffmpeg", "-y", "-i", str(path),
+                "-af", "silenceremove=start_periods=1:start_duration=0:start_threshold=-45dB:start_silence=0.02",
+                str(trimmed),
+            ])
+            if trimmed.exists() and trimmed.stat().st_size >= 512:
+                new_duration = _duration(trimmed)
+                old_duration = _duration(path)
+                removed = max(0.0, old_duration - new_duration)
+                if removed > 0.02:
+                    trimmed.replace(path)
+                    shifted = []
+                    for item in bounds:
+                        shifted.append({
+                            **item,
+                            "start": max(0.0, float(item.get("start", 0.0)) - removed),
+                            "end": max(0.05, float(item.get("end", 0.0)) - removed),
+                        })
+                    return path, shifted, _duration(path)
+        except Exception:
+            log.warning("Ovoz boshidagi jimlik kesilmadi.", exc_info=True)
+        return path, bounds, _duration(path)
+    trimmed = path.with_name(path.stem + "-lead" + path.suffix)
+    _run(["ffmpeg", "-y", "-ss", f"{trim_at:.3f}", "-i", str(path), "-c:a", "libmp3lame", str(trimmed)])
+    trimmed.replace(path)
+    shifted = []
+    for item in bounds:
+        shifted.append({
+            **item,
+            "start": max(0.0, float(item.get("start", 0.0)) - trim_at),
+            "end": max(0.05, float(item.get("end", 0.0)) - trim_at),
+        })
+    return path, shifted, _duration(path)
+
+
 def _silence(path: Path, seconds: float) -> Path:
     _run([
         "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
@@ -332,6 +380,10 @@ async def render_commentary_video(
     if not items:
         raise ValueError("Sharh lavhalari soni noto'g'ri.")
     items, voices, durations, bounds, _rate = await fit_commentary_audio(items, work, movie_code)
+    if voices:
+        voices[0], bounds[0], durations[0] = await asyncio.to_thread(
+            trim_voice_lead, voices[0], bounds[0],
+        )
     letterbox = detect_letterbox_crop(video, 0.0, min(8.0, max(durations) if durations else 4.0))
     picture = build_commentary_filter(letterbox, parse_crop_ratio(crop_ratio))
     movie_duration = probe_duration(video)
@@ -419,7 +471,11 @@ async def render_commentary_video(
     subtitle_filter = None
     if subtitles and subtitle_chunks:
         try:
-            ass_path = write_ass_file(subtitle_chunks, work / "commentary.ass")
+            hook_text = str(items[0].get("matn", "")).strip() if items else ""
+            ass_path = write_ass_file(
+                subtitle_chunks, work / "commentary.ass",
+                hook_text=hook_text, hook_seconds=2.5,
+            )
             subtitle_filter = build_ass_filter(ass_path)
         except Exception:
             log.warning("Subtitr fayli yozilmadi; video subtitorsiz davom etadi.", exc_info=True)

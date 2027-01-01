@@ -522,7 +522,7 @@ async def _save_movie_notes(sessionmaker, movie_id: int, notes: list[dict]) -> N
         await session.commit()
 
 
-async def _refine_commentary_shots(video, commentary, work, settings, duration) -> list[dict]:
+async def _refine_commentary_shots(video, commentary, work, settings, duration, notes=None) -> list[dict]:
     part = story_part_seconds(duration, settings.reels_story_part_minutes)
     try:
         cuts = await asyncio.to_thread(detect_scene_boundaries, video)
@@ -555,6 +555,8 @@ async def _refine_commentary_shots(video, commentary, work, settings, duration) 
                 snapped.append({**item, "shots": shots or item.get("shots") or []})
             refined = snapped
         refined = constrain_shot_plan(refined, part)
+    from reels.hook import apply_visual_hook
+    refined = apply_visual_hook(refined, notes or [], part)
     return refined
 
 
@@ -644,7 +646,9 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                         settings.reels_max_words,
                         settings.reels_chunk_minutes * 60.0,
                     )
-                    commentary = await _refine_commentary_shots(video, commentary, work, settings, duration)
+                    commentary = await _refine_commentary_shots(
+                        video, commentary, work, settings, duration, scene_notes,
+                    )
                     payload["scene_notes"] = scene_notes
                     payload["pipeline"] = pipeline
                     await _save_movie_notes(sessionmaker, code, scene_notes)
@@ -720,7 +724,9 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                     settings.deepseek_model, str(payload.get("plot_context", "")),
                     scene_notes, settings.reels_min_words, settings.reels_max_words,
                 )
-                commentary = await _refine_commentary_shots(video, commentary, work, settings, duration)
+                commentary = await _refine_commentary_shots(
+                    video, commentary, work, settings, duration, scene_notes,
+                )
                 payload["pipeline"] = "transcript-keyframes"
                 async with sessionmaker() as session:
                     job = await session.get(ReelsJob, job_id)
@@ -769,12 +775,36 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             sessionmaker, settings, job_id, code, output, work, commentary, pipeline,
         )
         score_text = "—" if qa.get("score") is None else f"{qa['score']:.1f}"
+        from reels.hook import build_instagram_caption, first_sentence, render_cover_image
+        hook = first_sentence(str((commentary[0] or {}).get("matn", ""))) if commentary else title
+        shots = (commentary[0] or {}).get("shots") or [] if commentary else []
+        if shots:
+            cover_at = (float(shots[0].get("start", shots[0].get("boshi", 1.0))) + float(shots[0].get("end", shots[0].get("oxiri", 4.0)))) / 2.0
+        else:
+            cover_at = 8.0
+        cover = work / f"cover-{code}.jpg"
+        instagram_caption = build_instagram_caption(hook, title, code, title)
+        try:
+            await asyncio.to_thread(render_cover_image, video, cover, cover_at, hook, work)
+        except Exception:
+            log.exception("Reels muqovasi yaratilmadi.")
+            cover = None
         caption = texts.REELS_COMMENTARY_CAPTION.format(
             title=html.quote(title), code=code, seconds=90,
         ) + f"\nYo'l: {html.quote(pipeline)}\nQA: {score_text}"
         await _deliver_clip_to_admins(
             job_id, sessionmaker, bot, settings.admins, 3, output, caption
         )
+        if cover is not None:
+            for admin_id in sorted(settings.admins):
+                try:
+                    await bot.send_photo(
+                        admin_id,
+                        FSInputFile(str(cover)),
+                        caption="Instagram muqovasi. Quyidagi izohni nusxa qiling.",
+                    )
+                except Exception:
+                    log.exception("Muqova %s-adminga yuborilmadi.", admin_id)
         async with sessionmaker() as session:
             job = await session.get(ReelsJob, job_id)
             job.holat = "completed"
@@ -786,7 +816,8 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
         await _notify_admins(
             bot, settings.admins,
             texts.REELS_COMMENTARY_COMPLETED.format(title=html.quote(title), code=code)
-            + f"\nYo'l: {pipeline}. QA: {score_text}. Baholang:",
+            + f"\nYo'l: {pipeline}. QA: {score_text}. Baholang:\n\n"
+            + html.quote(instagram_caption),
             _feedback_keyboard(job_id),
         )
     except Exception:
