@@ -2,7 +2,7 @@ from db.base import Base
 from db import models  # noqa: F401
 
 def test_all_tables_are_registered():
-    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests", "ads", "broadcasts", "transcripts", "reels_jobs", "worker_sessions", "admin_payment_notifications", "movie_scene_notes", "reels_quality", "reels_lessons"}
+    assert set(Base.metadata.tables) == {"users", "settings", "channels", "movies", "series", "subscriptions", "payments", "channel_requests", "ads", "broadcasts", "transcripts", "reels_jobs", "worker_sessions", "admin_payment_notifications", "movie_scene_notes", "reels_quality", "reels_lessons", "movie_plot_synopsis"}
 
 def test_payment_fields_and_foreign_key():
     payments = Base.metadata.tables["payments"]

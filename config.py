@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     reels_story_part_minutes: float = 40.0
     reels_deepseek_polish: bool = True
     reels_min_words: int = 90
-    reels_max_words: int = 230
+    reels_max_words: int = 320
     reels_chunk_minutes: float = 12.0
     reels_tts_engine: str = "gemini"
     gemini_tts_model: str = "gemini-3.8-flash-tts"

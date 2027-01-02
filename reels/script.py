@@ -227,6 +227,9 @@ BANNED_FRAME_PATTERNS = (
     re.compile(r"\bkadrda\b", re.IGNORECASE),
     re.compile(r"ko['ʻʼ`’‘]?rinmoqda", re.IGNORECASE),
     re.compile(r"\bko['ʻʼ`’‘]?rinadi\b", re.IGNORECASE),
+    re.compile(r"\bkamera\b", re.IGNORECASE),
+    re.compile(r"biz ko['ʻʼ`’‘]?ramiz", re.IGNORECASE),
+    re.compile(r"\bbu sahnada\b", re.IGNORECASE),
 )
 APPEARANCE_START = re.compile(
     r"^(qora|oq|qizil|ko['ʻʼ`’‘]?k|sariq|yashil|kulrang|jigarrang)\b.+\b"
@@ -239,8 +242,8 @@ CONNECTORS = (
     "biroq", "endi", "oxiri", "birdan", "shuning uchun",
 )
 MIN_STORY_WORDS = 90
-MAX_STORY_WORDS = 230
-PROMPT_VERSION = "whole-movie-v1"
+MAX_STORY_WORDS = 320
+PROMPT_VERSION = "story-first-v1"
 
 
 def split_story_sentences(text: str) -> list[str]:
@@ -597,6 +600,25 @@ def generate_commentary(segments: list[dict], duration: float, api_key: str,
     if not segments:
         raise ValueError("Sharh yozish uchun transkript bo'sh.")
     client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com", max_retries=0)
+    try:
+        from reels.story import analysis_prompt, parse_story_analysis, script_prompt, contains_banned_phrase
+        analysis = _deepseek_json(
+            client, model,
+            analysis_prompt(
+                json.dumps(scenes or [], ensure_ascii=False)[:8000],
+                json.dumps(segments[:80], ensure_ascii=False),
+                plot_context, duration,
+            ),
+        )
+        parsed = parse_story_analysis(analysis, duration)
+        drafted = _deepseek_json(client, model, script_prompt(parsed, "premise", "", min_words, max_words))
+        story_text = validate_story_style(str(drafted.get("matn") or ""))
+        if not contains_banned_phrase(story_text):
+            items = split_story_segments(story_text, duration)
+            items = match_shots_to_beats(items, parsed, scenes or [], duration, "", model, "")
+            return items
+    except Exception as exc:
+        log.warning("Zaxira syujet sharhi ishlamadi: %s", exc)
     last_error = ""
     story = ""
     mood = ""
@@ -786,6 +808,78 @@ def _notes_for_prompt(notes: list[dict], part_seconds: float | None = None) -> s
     return json.dumps(compact, ensure_ascii=False)[:20000]
 
 
+def write_story_first(
+    notes: list[dict],
+    part_seconds: float,
+    api_key: str,
+    model: str,
+    fallbacks: str,
+    learning: str,
+    min_words: int,
+    max_words: int,
+    synopsis: str,
+    transcript: list[dict],
+    plot_context: str = "",
+) -> tuple[str, str, dict]:
+    from reels.story import (
+        analysis_prompt,
+        candidate_total,
+        contains_banned_phrase,
+        parse_story_analysis,
+        pick_best_candidate,
+        score_prompt,
+        script_prompt,
+    )
+
+    analysis = _gemini_text_json(
+        analysis_prompt(
+            _notes_for_prompt(notes),
+            json.dumps(transcript[:80], ensure_ascii=False),
+            synopsis,
+            part_seconds,
+        ) + f" Admin izohi: {plot_context[:1000]}",
+        api_key, model, fallbacks,
+    )
+    story = parse_story_analysis(analysis, part_seconds)
+    angles = ("premise", "protagonist", "stakes")
+    candidates = []
+    for angle in angles:
+        data = _gemini_text_json(
+            script_prompt(story, angle, learning, min_words, max_words),
+            api_key, model, fallbacks,
+        )
+        text = validate_story_style(str(data.get("matn") or ""))
+        if contains_banned_phrase(text):
+            continue
+        scored = _gemini_text_json(score_prompt(text), api_key, model, fallbacks)
+        score = candidate_total(scored)
+        log.info("Sharh nomzodi %s ball: %s", angle, score)
+        candidates.append({"angle": angle, "matn": text, "scores": scored, "score": score})
+    winner = pick_best_candidate(candidates)
+    return story.get("premise", ""), winner["matn"], {"story": story, "winner": winner, "candidates": candidates}
+
+
+def match_shots_to_beats(
+    items: list[dict],
+    story: dict,
+    notes: list[dict],
+    part_seconds: float,
+    api_key: str,
+    model: str,
+    fallbacks: str,
+) -> list[dict]:
+    from reels.story import shots_for_sentence
+
+    beats = (story or {}).get("beats") or []
+    if not beats:
+        return place_shots_from_notes(items, notes, part_seconds, api_key, model, fallbacks)
+    updated = []
+    for index, item in enumerate(items):
+        shots = shots_for_sentence(index, len(items), beats, part_seconds)
+        updated.append({**item, "shots": shots, "boshi": shots[0]["start"], "oxiri": shots[-1]["end"]})
+    return updated
+
+
 def write_story_from_notes(
     notes: list[dict],
     part_seconds: float,
@@ -966,7 +1060,9 @@ def generate_story_from_video(
     min_words: int = MIN_STORY_WORDS,
     max_words: int = MAX_STORY_WORDS,
     chunk_seconds: float = 12 * 60,
-) -> tuple[list[dict], list[dict], str]:
+    synopsis: str = "",
+    transcript: list[dict] | None = None,
+) -> tuple[list[dict], list[dict], str, dict]:
     from reels.gemini_video import watch_whole_movie
     from reels.story_part import build_whole_proxy, story_part_seconds
 
@@ -981,9 +1077,17 @@ def generate_story_from_video(
             notes = watch_whole_movie(proxy, work, api_key, model, duration, fallbacks, chunk_seconds)
         finally:
             proxy.unlink(missing_ok=True)
-    summary, story = write_story_from_notes(
-        notes, part, api_key, model, plot_context, fallbacks, learning, min_words, max_words,
-    )
+    scores = {}
+    try:
+        summary, story, scores = write_story_first(
+            notes, part, api_key, model, fallbacks, learning, min_words, max_words,
+            synopsis, transcript or [], plot_context,
+        )
+    except Exception as exc:
+        log.warning("Syujetga asoslangan sharh yozilmadi, eski usul: %s", exc)
+        summary, story = write_story_from_notes(
+            notes, part, api_key, model, plot_context, fallbacks, learning, min_words, max_words,
+        )
     story = repair_story_length(
         story,
         lambda action, text: rewrite_story_length_gemini(
@@ -1003,13 +1107,13 @@ def generate_story_from_video(
     )
     story = replace_first_sentence(story, pick_best_hook([], first_sentence(story)))
     items = split_story_segments(story, part)
-    items = place_shots_from_notes(items, notes, part, api_key, model, fallbacks)
+    items = match_shots_to_beats(items, scores.get("story") or {}, notes, part, api_key, model, fallbacks)
     from reels.hook import apply_visual_hook
     items = apply_visual_hook(items, notes, part)
     if polish:
         items = polish_story_with_deepseek(items, deepseek_key, deepseek_model)
     log.info("Gemini butun film sharhi tayyor: %s ta gap, qism %.1f s", len(items), part)
-    return items, notes, summary
+    return items, notes, summary, scores
 
 
 def replace_commentary_segment(items: list[dict], index: int, new_text: str) -> list[dict]:

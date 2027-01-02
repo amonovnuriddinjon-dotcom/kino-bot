@@ -21,7 +21,7 @@ from sqlalchemy import select, text
 from bot import texts
 from config import get_settings
 from db.base import create_engine, make_sessionmaker
-from db.models import Movie, MovieSceneNotes, ReelsJob, ReelsLesson, ReelsQuality, Transcript, WorkerSession
+from db.models import Movie, MoviePlotSynopsis, MovieSceneNotes, ReelsJob, ReelsLesson, ReelsQuality, Transcript, WorkerSession
 from bot.keyboards.movies import movie_post_keyboard
 from reels.download import download_authorized_video
 from reels.detect import detect_audio_activity, detect_scene_boundaries, probe_duration
@@ -501,6 +501,26 @@ async def _load_learning_text(sessionmaker, settings) -> str:
     return inject_lessons("", lesson.lessons if lesson else "", good, bad)
 
 
+async def _load_plot_synopsis(sessionmaker, movie_id: int, title: str) -> str:
+    async with sessionmaker() as session:
+        cached = await session.get(MoviePlotSynopsis, movie_id)
+        if cached and cached.plot:
+            return cached.plot
+    from reels.wikipedia import fetch_plot_synopsis
+    found = await asyncio.to_thread(fetch_plot_synopsis, title)
+    if not found:
+        return ""
+    async with sessionmaker() as session:
+        session.add(MoviePlotSynopsis(
+            movie_id=movie_id,
+            lang=str(found.get("lang") or ""),
+            page=str(found.get("page") or "")[:255],
+            plot=str(found.get("plot") or ""),
+        ))
+        await session.commit()
+    return str(found.get("plot") or "")
+
+
 async def _load_movie_notes(sessionmaker, movie_id: int) -> list[dict]:
     async with sessionmaker() as session:
         cached = await session.get(MovieSceneNotes, movie_id)
@@ -633,7 +653,9 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                 try:
                     cached_notes = await _load_movie_notes(sessionmaker, code)
                     learning = await _load_learning_text(sessionmaker, settings)
-                    commentary, scene_notes, _summary = await asyncio.to_thread(
+                    synopsis = await _load_plot_synopsis(sessionmaker, code, title)
+                    stored_segments = list(transcript.segments or []) if transcript else []
+                    generated = await asyncio.to_thread(
                         generate_story_from_video,
                         video, work, duration, settings.gemini_api_key, settings.gemini_model,
                         str(payload.get("plot_context", "")),
@@ -646,7 +668,11 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                         settings.reels_min_words,
                         settings.reels_max_words,
                         settings.reels_chunk_minutes * 60.0,
+                        synopsis,
+                        stored_segments,
                     )
+                    commentary, scene_notes, _summary, story_scores = generated
+                    payload["story_scores"] = (story_scores or {}).get("winner") or {}
                     commentary = await _refine_commentary_shots(
                         video, commentary, work, settings, duration, scene_notes, code,
                     )
@@ -808,6 +834,12 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
         caption = texts.REELS_COMMENTARY_CAPTION.format(
             title=html.quote(title), code=code, seconds=90,
         ) + f"\nYo'l: {html.quote(pipeline)}\nOvoz: {html.quote(voice_used)}\nQA: {score_text}"
+        winner = payload.get("story_scores") or {}
+        if winner:
+            caption += (
+                f"\nSharh balli: {winner.get('score', '—')} "
+                f"({winner.get('angle', '')})"
+            )
         await _deliver_clip_to_admins(
             job_id, sessionmaker, bot, settings.admins, 3, output, caption
         )
