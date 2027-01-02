@@ -389,6 +389,7 @@ async def rate_commentary_quality(callback: CallbackQuery, session: AsyncSession
     label = "Yaxshi" if vote == 1 else "Yomon"
     await callback.message.answer(
         f"{label} deb belgilandi. Xohlasangiz, izoh yozing yoki /skip yuboring."
+        + (" Masalan: ma'nosiz, faqat kadrni tasvirlaydi." if vote == -1 else "")
     )
     await callback.answer("Bahoyingiz saqlandi.")
 

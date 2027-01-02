@@ -110,6 +110,8 @@ def regenerate_lessons_text(previous: str, rows: list[dict], api_key: str, model
     try:
         data = _gemini_text_json(
             "Quyidagi Reels baholaridan ko'pi bilan 15 ta qisqa saboq yoz. "
+            "Agar izohda sharh ma'nosiz yoki faqat kadr tasviri deyilgan bo'lsa, "
+            "keyingi matn premise, konflikt va sabab-oqibatni aytsin. "
             "Har qator bitta saboq bo'lsin. Faqat JSON: {\"lessons\":[\"...\"]}. "
             f"Oldingi saboqlar: {previous[:1500]}. Baholar: {json.dumps(compact, ensure_ascii=False)}",
             api_key, model, fallbacks,

@@ -142,6 +142,15 @@ class WorkerSession(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class MoviePlotSynopsis(Base):
+    __tablename__ = "movie_plot_synopsis"
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.kod", ondelete="CASCADE"), primary_key=True)
+    lang: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    page: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    plot: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class MovieSceneNotes(Base):
     __tablename__ = "movie_scene_notes"
     movie_id: Mapped[int] = mapped_column(ForeignKey("movies.kod", ondelete="CASCADE"), primary_key=True)
