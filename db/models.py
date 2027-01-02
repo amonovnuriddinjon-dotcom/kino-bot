@@ -41,6 +41,8 @@ class Movie(Base):
     __tablename__ = "movies"
     kod: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     nom: Mapped[str] = mapped_column(String(255), nullable=False)
+    original_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    original_year: Mapped[str | None] = mapped_column(String(8), nullable=True)
     ombor_msg_id: Mapped[int] = mapped_column(Integer, nullable=False)
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     post_msg_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

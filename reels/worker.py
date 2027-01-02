@@ -501,13 +501,17 @@ async def _load_learning_text(sessionmaker, settings) -> str:
     return inject_lessons("", lesson.lessons if lesson else "", good, bad)
 
 
-async def _load_plot_synopsis(sessionmaker, movie_id: int, title: str) -> str:
+async def _load_plot_synopsis(
+    sessionmaker, movie_id: int, title: str, original_title: str = "", original_year: str = "",
+) -> str:
     async with sessionmaker() as session:
         cached = await session.get(MoviePlotSynopsis, movie_id)
         if cached and cached.plot:
             return cached.plot
     from reels.wikipedia import fetch_plot_synopsis
-    found = await asyncio.to_thread(fetch_plot_synopsis, title)
+    found = await asyncio.to_thread(
+        fetch_plot_synopsis, original_title or title, original_year, None, original_title,
+    )
     if not found:
         return ""
     async with sessionmaker() as session:
@@ -636,6 +640,8 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
         payload = dict(job.payload or {})
         step = payload.get("step", "draft")
         code, title, message_id = movie.kod, movie.nom, movie.ombor_msg_id
+        original_title = movie.original_title or ""
+        original_year = movie.original_year or ""
         transcript = await session.get(Transcript, code)
 
     storage_root = Path("storage")
@@ -653,7 +659,23 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
                 try:
                     cached_notes = await _load_movie_notes(sessionmaker, code)
                     learning = await _load_learning_text(sessionmaker, settings)
-                    synopsis = await _load_plot_synopsis(sessionmaker, code, title)
+                    if not original_title and settings.gemini_api_key:
+                        from reels.titles import identify_original_title
+                        guessed, guessed_year, confidence = await asyncio.to_thread(
+                            identify_original_title, title, cached_notes, list(transcript.segments or []) if transcript else [],
+                            settings.gemini_api_key, settings.gemini_model, settings.gemini_fallback_models,
+                        )
+                        if guessed and confidence >= 0.55:
+                            original_title, original_year = guessed, guessed_year
+                            async with sessionmaker() as session:
+                                movie_row = await session.get(Movie, code)
+                                if movie_row is not None:
+                                    movie_row.original_title = original_title
+                                    movie_row.original_year = original_year or None
+                                    await session.commit()
+                    synopsis = await _load_plot_synopsis(
+                        sessionmaker, code, title, original_title, original_year,
+                    )
                     stored_segments = list(transcript.segments or []) if transcript else []
                     generated = await asyncio.to_thread(
                         generate_story_from_video,
@@ -807,7 +829,12 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
             original_audio_volume=settings.reels_original_audio_volume,
             bgm_volume=settings.reels_bgm_volume,
             bgm_enabled=str(settings.reels_bgm).strip().lower() not in {"0", "false", "off", "no"},
+            hook_seconds=settings.reels_hook_seconds,
+            watermark_removal=str(settings.reels_watermark_removal).strip().lower() not in {"0", "false", "off", "no"},
+            movie_id=code,
         )
+        qa_file = work / "render-qa.txt"
+        render_qa = qa_file.read_text(encoding="utf-8").strip() if qa_file.exists() else ""
         voice_used = "noma'lum"
         voice_file = work / "tts-voice.txt"
         if voice_file.exists():
@@ -834,6 +861,8 @@ async def _process_commentary(job_id: int, sessionmaker, client, settings, bot: 
         caption = texts.REELS_COMMENTARY_CAPTION.format(
             title=html.quote(title), code=code, seconds=90,
         ) + f"\nYo'l: {html.quote(pipeline)}\nOvoz: {html.quote(voice_used)}\nQA: {score_text}"
+        if render_qa:
+            caption += f"\nRender QA: {html.quote(render_qa)}"
         winner = payload.get("story_scores") or {}
         if winner:
             caption += (

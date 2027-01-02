@@ -113,7 +113,13 @@ async def add_movie_video(message: Message, state: FSMContext):
         from_chat_id=message.chat.id,
         message_id=message.message_id,
     )
-    await state.update_data(ombor_msg_id=copied.message_id)
+    from reels.titles import parse_original_title
+    original_title, original_year = parse_original_title(message.caption or "")
+    await state.update_data(
+        ombor_msg_id=copied.message_id,
+        original_title=original_title or None,
+        original_year=original_year or None,
+    )
     await state.set_state(AddMovie.name)
     await message.answer(texts.ADD_MOVIE_NAME, reply_markup=cancel_keyboard())
 
@@ -262,6 +268,8 @@ async def add_movie_confirm(callback: CallbackQuery, state: FSMContext, session:
     job_kind, job_payload = default_reels_job(is_link, data.get("source_url"), data.get("poster_file_id"))
     movie = Movie(
         nom=data["nom"], ombor_msg_id=data.get("ombor_msg_id") or 0,
+        original_title=data.get("original_title"),
+        original_year=data.get("original_year"),
         source_url=data.get("source_url"),
         series_id=series_id, qism=data.get("qism"),
         huquq_holati=data["huquq_holati"],

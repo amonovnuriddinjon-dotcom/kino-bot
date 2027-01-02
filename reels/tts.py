@@ -25,8 +25,9 @@ DEFAULT_GEMINI_TTS_FALLBACK = "gemini-3.8-flash-lite-tts"
 DEFAULT_GEMINI_TTS_VOICE = "Charon"
 GEMINI_PCM_RATE = 24000
 STYLE_PROMPT = (
-    "O'zbek tilida, kino treyleri sharhlovchisidek: chuqur erkak ovoz, jonli, hayajonli, "
-    "sirli va tezroq hikoya ohangida, gaplar orasida deyarli pauzasiz, lekin so'zlarni aniq o'qi:"
+    "O'zbek tilida, kino treyleri sharhlovchisidek o'qi. Umumiy temp tez va jonli bo'lsin. "
+    "Suspense joyida ovozni biroz pasaytir va sekinlashtir, hissiyotni oshir. "
+    "Oxirgi cliffhanger savolidan oldin qisqa pauza qil. So'zlarni aniq ayt:"
 )
 
 

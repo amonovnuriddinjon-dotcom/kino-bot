@@ -841,6 +841,9 @@ def write_story_first(
         api_key, model, fallbacks,
     )
     story = parse_story_analysis(analysis, part_seconds)
+    from reels.story import premise_matches_synopsis
+    if not premise_matches_synopsis(story, synopsis):
+        raise ValueError("Syujet premise filmning erta ochilgan haqiqatini aytmadi.")
     angles = ("premise", "protagonist", "stakes")
     candidates = []
     for angle in angles:

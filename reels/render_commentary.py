@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -533,6 +534,9 @@ async def render_commentary_video(
     original_audio_volume: float = MOVIE_AUDIO_VOLUME,
     bgm_volume: float = MUSIC_VOLUME,
     bgm_enabled: bool = True,
+    hook_seconds: float = 2.5,
+    watermark_removal: bool = True,
+    movie_id: int = 0,
 ) -> Path:
     if not items:
         raise ValueError("Sharh lavhalari soni noto'g'ri.")
@@ -544,8 +548,41 @@ async def render_commentary_video(
         voices[0], bounds[0], durations[0] = await asyncio.to_thread(
             trim_voice_lead, voices[0], bounds[0],
         )
-    letterbox = detect_letterbox_crop(video, 0.0, min(8.0, max(durations) if durations else 4.0))
+    from reels.picture import (
+        build_delogo_filter,
+        content_crop_filter,
+        detect_watermark_boxes,
+        load_picture_cache,
+        sample_cropdetect,
+        save_picture_cache,
+    )
+    from reels.render import probe_video_size
+    cache = load_picture_cache(movie_id or movie_code)
+    movie_duration_full = probe_duration(video)
+    crop = cache.get("crop")
+    if not crop:
+        detected = sample_cropdetect(video, movie_duration_full, 20)
+        crop = list(detected) if detected else None
+        cache["crop"] = crop
+    letterbox = tuple(crop) if crop else detect_letterbox_crop(video, 0.0, min(8.0, max(durations) if durations else 4.0))
     picture = build_commentary_filter(letterbox, parse_crop_ratio(crop_ratio), layout)
+    extra = content_crop_filter(tuple(crop) if crop else None)
+    if extra and letterbox:
+        picture = picture.replace(
+            f"crop={letterbox[0]}:{letterbox[1]}:{letterbox[2]}:{letterbox[3]}",
+            extra,
+            1,
+        )
+    if watermark_removal:
+        boxes = cache.get("watermarks")
+        if boxes is None:
+            boxes = [list(box) for box in detect_watermark_boxes(video, movie_duration_full, 30)]
+            cache["watermarks"] = boxes
+        size = probe_video_size(video) or (1920, 1080)
+        delogo = build_delogo_filter([tuple(box) for box in boxes], size[0], size[1])
+        if delogo:
+            picture = delogo + "," + picture
+    save_picture_cache(movie_id or movie_code, cache)
     movie_duration = probe_duration(video)
     used_scenes: set[int] = set()
     video_parts: list[Path] = []
@@ -574,6 +611,19 @@ async def render_commentary_video(
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
                     "-movflags", "+faststart", str(cut),
                 ])
+                probe = subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-i", str(cut), "-vf", "blackdetect=d=0.08:pix_th=0.10", "-an", "-f", "null", "-"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                )
+                from reels.picture import clip_needs_trim
+                trim_start, trim_end = clip_needs_trim(probe.stderr or "", hold)
+                if trim_start > 0.02 or trim_end < hold - 0.02:
+                    trimmed = cut.with_name(cut.stem + "-trim.mp4")
+                    await asyncio.to_thread(_run, [
+                        "ffmpeg", "-y", "-ss", f"{trim_start:.3f}", "-t", f"{max(0.4, trim_end - trim_start):.3f}",
+                        "-i", str(cut), "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", str(trimmed),
+                    ])
+                    trimmed.replace(cut)
             video_parts.append(cut)
             audio_cut = work / f"shot-{index:02}-{shot_index:02}.m4a"
             if not _media_ready(audio_cut, hold):
@@ -586,24 +636,28 @@ async def render_commentary_video(
         narration_parts.append(voice)
         text = narration_text(item, index, total, movie_code)
         words = narration_subtitle_words(text, word_bounds, voice_duration)
-        subtitle_chunks.extend(shift_chunks(chunk_words(words), timeline))
+        from reels.subtitles import karaoke_groups
+        subtitle_chunks.extend(shift_chunks(karaoke_groups(words), timeline))
         timeline += voice_duration
         if gap > 0:
             silence = work / f"gap-{index:02}.m4a"
-            _silence(silence, gap)
+            _silence(silence, min(gap, 0.15))
             narration_parts.append(silence)
-            gap_video = work / f"gap-{index:02}.mp4"
-            if not _media_ready(gap_video, gap):
-                await asyncio.to_thread(_run, [
-                    "ffmpeg", "-y", "-f", "lavfi",
-                    "-i", f"color=c=black:s={FRAME_WIDTH}x{FRAME_HEIGHT}:d={gap:.3f}:r=25",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p",
-                    str(gap_video),
-                ])
-            video_parts.append(gap_video)
+            # Qora kadr qo'yilmaydi: oxirgi kadrni ushlab turish concatdagi qora chaqnashni oldini oladi.
+            if video_parts:
+                hold_frame = work / f"gap-{index:02}.mp4"
+                last = video_parts[-1]
+                if not _media_ready(hold_frame, min(gap, 0.15)):
+                    await asyncio.to_thread(_run, [
+                        "ffmpeg", "-y", "-sseof", "-0.08", "-i", str(last),
+                        "-t", f"{min(gap, 0.15):.3f}", "-vf", f"fps=25,scale={FRAME_WIDTH}:{FRAME_HEIGHT}",
+                        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+                        str(hold_frame),
+                    ])
+                video_parts.append(hold_frame)
             gap_audio = work / f"gap-movie-{index:02}.m4a"
             if not _media_ready(gap_audio, gap):
-                _silence(gap_audio, gap)
+                _silence(gap_audio, min(gap, 0.15))
             movie_audio_parts.append(gap_audio)
             timeline += gap
 
@@ -636,7 +690,7 @@ async def render_commentary_video(
             hook_text = str(items[0].get("matn", "")).strip() if items else ""
             ass_path = write_ass_file(
                 subtitle_chunks, work / "commentary.ass",
-                hook_text=hook_text, hook_seconds=2.5,
+                hook_text=hook_text, hook_seconds=hook_seconds,
                 title_text=movie_title,
             )
             subtitle_filter = build_ass_filter(ass_path)
@@ -657,6 +711,19 @@ async def render_commentary_video(
             original_audio_volume, bgm_volume,
         )
     mixed.replace(output)
+    qa = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", str(output), "-vf", "blackdetect=d=0.08:pix_th=0.10,freezedetect=n=0.003:d=0.4", "-an", "-f", "null", "-"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+    )
+    from reels.picture import parse_blackdetect
+    blacks = parse_blackdetect(qa.stderr or "")
+    freezes = re.findall(r"freeze_start:\s*([0-9.]+)", qa.stderr or "")
+    (work / "render-qa.txt").write_text(
+        f"black={len(blacks)} freeze={len(freezes)}",
+        encoding="utf-8",
+    )
+    if blacks:
+        log.warning("Yakuniy videoda qora kadrlar: %s", blacks[:6])
     if output.stat().st_size > 49 * 1024 * 1024:
         smaller = output.with_name(output.stem + "-small.mp4")
         await asyncio.to_thread(_run, [

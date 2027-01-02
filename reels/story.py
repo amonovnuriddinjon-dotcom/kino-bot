@@ -26,7 +26,7 @@ FEW_SHOTS = (
 def parse_story_analysis(data: dict, part_seconds: float) -> dict:
     if not isinstance(data, dict):
         raise ValueError("Syujet tahlili JSON emas.")
-    premise = str(data.get("premise") or data.get("world_rule") or "").strip()
+    premise = str(data.get("core_premise") or data.get("premise") or data.get("world_rule") or "").strip()
     goal = str(data.get("goal") or "").strip()
     obstacle = str(data.get("obstacle") or data.get("antagonist") or "").strip()
     stakes = str(data.get("stakes") or "").strip()
@@ -77,6 +77,22 @@ def parse_story_analysis(data: dict, part_seconds: float) -> dict:
     }
 
 
+def premise_matches_synopsis(story: dict, synopsis: str) -> bool:
+    text = str(synopsis or "").lower()
+    if not text:
+        return True
+    first_act = text[:1800]
+    markers = ("butcher", "serial killer", "qotil", "trap", "tuzoq", "killer")
+    if not any(marker in first_act for marker in markers):
+        return True
+    blob = " ".join([
+        str(story.get("premise") or ""),
+        str(story.get("core_premise") or ""),
+        " ".join(str(item.get("identity") or "") for item in story.get("protagonists") or []),
+    ]).lower()
+    return any(marker in blob for marker in markers)
+
+
 def contains_banned_phrase(text: str) -> bool:
     return bool(BANNED_META.search(str(text or "")))
 
@@ -105,9 +121,10 @@ def analysis_prompt(notes_blob: str, transcript_blob: str, synopsis: str, part_s
         "Filmni sahna izohlari, transkript va ixtiyoriy Wikipedia syujeti asosida tushun. "
         "Wikipedia matnini ko'chirma, faqat voqeani to'g'ri tushunish uchun ishlat. "
         "Faqat BIRINCHI QISM: setup va o'sib borayotgan konflikt. Oxirini ochma. "
+        "core_premise — birinchi aktda ma'lum bo'lgan eng g'ayrioddiy fakt, jumladan erta ochilgan sir, masalan yashirin shaxs. "
         f"Birinchi qism {part_seconds:.1f} soniya. "
         "Faqat JSON qaytar: "
-        "{\"premise\":\"...\",\"protagonists\":[{\"name\":\"...\",\"identity\":\"...\"}],"
+        "{\"core_premise\":\"...\",\"premise\":\"...\",\"protagonists\":[{\"name\":\"...\",\"identity\":\"...\"}],"
         "\"goal\":\"...\",\"obstacle\":\"...\",\"stakes\":\"...\","
         "\"beats\":[{\"summary\":\"...\",\"scenes\":[{\"start\":1.0,\"end\":4.0}]}]}. "
         "6-10 ta tartibli beat bo'lsin. "
@@ -119,7 +136,7 @@ def script_prompt(story: dict, angle: str, learning: str, min_words: int, max_wo
     examples = "\n\n".join(f"Namuna {index}: {text}" for index, text in enumerate(FEW_SHOTS, 1))
     return (
         "Quyidagi syujet JSON dan o'zbekcha sharh yoz. Kadr tavsifi yozma. "
-        "1-gap hook: g'ayrioddiy qoida yoki konfliktni qiziq fakt yoki savol qilib ayt. "
+        "1-gap hook: core_premise ni qiziq fakt yoki savol qilib ayt. Qahramonning haqiqiy holatini yashirma. "
         "Keyin qahramon kim, nima xohlaydi, nima to'sqinlik qiladi va voqea qanday kuchayadi. "
         "Sabab-oqibat: shu sababli, lekin, shunda. Oddiy og'zaki o'zbekcha, o'tgan zamon, ismlar bilan. "
         "Taqiq: kadrda, ekranda, kamera, biz ko'ramiz, bu sahnada. "

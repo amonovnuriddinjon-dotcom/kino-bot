@@ -47,6 +47,36 @@ def normalize_uzbek_apostrophes(text: str) -> str:
     return "".join(out)
 
 
+def karaoke_groups(words: list[dict], min_words: int = 2, max_words: int = 5) -> list[dict]:
+    groups = []
+    current: list[dict] = []
+    for word in words:
+        if not str(word.get("text", "")).strip():
+            continue
+        current.append(word)
+        if len(current) >= max_words:
+            groups.append(_pack(current))
+            current = []
+    if current:
+        if groups and len(current) < min_words:
+            prev = groups.pop()
+            groups.append(_pack(prev["words"] + current))
+        else:
+            groups.append(_pack(current))
+    return groups
+
+
+def karaoke_ass_text(group: dict, active_index: int) -> str:
+    parts = []
+    for index, word in enumerate(group.get("words") or []):
+        token = escape_ass_text(str(word.get("text", "")))
+        if index == active_index:
+            parts.append(r"{\b1\c&H0000FFFF&}" + token + r"{\b0\c&H00FFFFFF&}")
+        else:
+            parts.append(token)
+    return " ".join(parts)
+
+
 def chunk_words(words: list[dict], min_words: int = 3, max_words: int = 6) -> list[dict]:
     chunks = []
     current: list[dict] = []
@@ -129,10 +159,18 @@ def narration_subtitle_words(narration: str, boundaries: list[dict], duration: f
 def shift_chunks(chunks: list[dict], offset: float) -> list[dict]:
     shifted = []
     for chunk in chunks:
+        words = []
+        for word in chunk.get("words") or []:
+            words.append({
+                **word,
+                "start": float(word.get("start", 0.0)) + offset,
+                "end": float(word.get("end", 0.0)) + offset,
+            })
         shifted.append({
             **chunk,
             "start": chunk["start"] + offset,
             "end": chunk["end"] + offset,
+            "words": words or chunk.get("words"),
         })
     return shifted
 
@@ -247,6 +285,26 @@ def write_ass_file(
             continue
         if hook_lines and start < hook_seconds:
             start = hook_seconds
+        words = chunk.get("words") or []
+        if words:
+            for index, word in enumerate(words):
+                word_start = max(start, float(word.get("start", start)))
+                word_end = float(word.get("end", end))
+                if hook_lines and word_end <= hook_seconds:
+                    continue
+                if hook_lines and word_start < hook_seconds:
+                    word_start = hook_seconds
+                text = karaoke_ass_text(chunk, index)
+                if not text:
+                    continue
+                lines.append(
+                    "Dialogue: 0,{start},{end},Default,,0,0,0,,{text}".format(
+                        start=_ass_time(word_start),
+                        end=_ass_time(max(word_end, word_start + 0.08)),
+                        text=text,
+                    )
+                )
+            continue
         text = wrap_ass_lines(str(chunk.get("text", "")))
         if not text:
             continue
