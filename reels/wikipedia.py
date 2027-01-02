@@ -9,7 +9,7 @@ import urllib.request
 
 log = logging.getLogger("reels.wikipedia")
 
-WIKIS = ("uz", "en", "ru")
+WIKIS = ("en", "ru", "uz")
 PLOT_HEADINGS = {
     "plot", "plot summary", "synopsis", "syujet", "syujeti", "сюжет", "сюжет фильма",
 }
@@ -75,18 +75,37 @@ def _page_wikitext(lang: str, page: str, opener=None) -> str:
     return str(wikitext or "")
 
 
-def fetch_plot_synopsis(title: str, year: str = "", opener=None) -> dict:
-    query_title = clean_title(title)
-    year = year or extract_year(title)
+def _year_matches(page: str, wikitext: str, year: str) -> bool:
+    if not year:
+        return True
+    blob = f"{page}\n{wikitext[:1500]}"
+    return year in blob
+
+
+def fetch_plot_synopsis(title: str, year: str = "", opener=None, original_title: str = "") -> dict:
+    query_title = clean_title(original_title or title)
+    year = year or extract_year(original_title or title)
     if not query_title:
         return {}
-    search = f"{query_title} {year} film".strip()
+    searches = []
+    if year:
+        searches.append(f"{query_title} ({year} film)")
+        searches.append(f"{query_title} {year} film")
+    searches.append(f"{query_title} (film)")
+    searches.append(query_title)
     for lang in WIKIS:
         try:
-            page = _search_title(lang, search, opener) or _search_title(lang, query_title, opener)
+            page = ""
+            for search in searches:
+                page = _search_title(lang, search, opener)
+                if page:
+                    break
             if not page:
                 continue
-            plot = extract_plot_section(_page_wikitext(lang, page, opener))
+            wikitext = _page_wikitext(lang, page, opener)
+            if not _year_matches(page, wikitext, year):
+                continue
+            plot = extract_plot_section(wikitext)
             if plot:
                 return {"lang": lang, "page": page, "plot": plot, "year": year}
         except Exception as exc:

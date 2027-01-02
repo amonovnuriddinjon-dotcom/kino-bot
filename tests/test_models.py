@@ -30,6 +30,7 @@ def test_paid_channel_model_fields():
 def test_reels_models_and_movie_source_fields():
     movies = Base.metadata.tables["movies"]
     assert "source_url" in movies.c
+    assert {"original_title", "original_year"} <= set(movies.c.keys())
     jobs = Base.metadata.tables["reels_jobs"]
     assert {"movie_id", "turi", "holat", "payload", "attempts", "worker_id", "locked_until"} <= set(jobs.c.keys())
     fk = next(iter(jobs.c.movie_id.foreign_keys))

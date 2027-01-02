@@ -48,7 +48,7 @@ def test_wikipedia_fetch_uses_mocked_http():
                 "wikitext": {
                     "*": "== Plot ==\n"
                     "A father raises seven children, but the government allows only one child per family, "
-                    "so he has to hide them from inspectors who come to the house.\n== Cast ==\nA\n"
+                        "so he has to hide them from inspectors who come to the house. 2017 film.\n== Cast ==\nA\n"
                 }
             }
         })

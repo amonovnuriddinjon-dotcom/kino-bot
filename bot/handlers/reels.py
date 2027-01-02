@@ -136,15 +136,18 @@ async def add_commentary_job(message: Message, session: AsyncSession):
     if not _is_admin(message.from_user.id):
         await message.answer(texts.ADMIN_ONLY)
         return
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) != 2 or not parts[1].strip().isdigit():
-        await message.answer("Foydalanish: /addcommentary KINO_KODI")
+    from reels.titles import parse_addcommentary_args
+    code, original_title, original_year = parse_addcommentary_args(message.text or "")
+    if code is None:
+        await message.answer("Foydalanish: /addcommentary KINO_KODI [Original title year]")
         return
-    code = int(parts[1].strip())
     movie = await session.get(Movie, code)
     if movie is None or movie.holat != "faol" or not movie.ombor_msg_id:
         await message.answer("Bu kodda faol kino topilmadi yoki video omborda mavjud emas.")
         return
+    if original_title:
+        movie.original_title = original_title
+        movie.original_year = original_year or None
     existing = (await session.execute(
         select(ReelsJob).where(
             ReelsJob.movie_id == code,

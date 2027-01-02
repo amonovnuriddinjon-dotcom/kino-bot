@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     reels_original_audio_volume: float = 0.05
     reels_bgm_volume: float = 0.12
     reels_bgm: str = "on"
+    reels_watermark_removal: str = "on"
+    reels_hook_seconds: float = 2.5
 
     @field_validator("reels_auto_approve", "reels_subtitles", "reels_deepseek_polish", mode="before")
     @classmethod
